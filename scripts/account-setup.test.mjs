@@ -193,3 +193,32 @@ test("shared configuration preserves normal page initialization and skips it on 
         }, "https://test.invalid", "test-key", purpose);
     }
 });
+
+test("local Live Server identifies production and isolates the TEST launcher", () => {
+    const config = readFileSync(new URL("../js/supabase.js", import.meta.url), "utf8");
+    const testUrl = "https://amgybdiyqqnhrfmsnsit.supabase.co";
+    const productionUrl = "https://muantngdsqojekqvrzpt.supabase.co";
+    const testConfig = config.replace(/^(const supabaseUrl = )"[^"]+";/m, `$1"${testUrl}";`)
+        .replace('const supabaseEnvironment = "production";', 'const supabaseEnvironment = "test";');
+    const wrongTestConfig = testConfig.replace(`const supabaseUrl = "${testUrl}";`, `const supabaseUrl = "${productionUrl}";`);
+    function loadConfig(source, origin, configOnly = false) {
+        const targets = [];
+        const indicators = [];
+        const supabase = { createClient: url => { targets.push(url); return {}; } };
+        const document = {
+            currentScript: { hasAttribute: name => configOnly && name === "data-supabase-config-only" },
+            body: { append: element => indicators.push(element.textContent) },
+            createElement: () => ({ style: {} }),
+        };
+        runInNewContext(source, { document, window: { location: new URL(origin), supabase } });
+        return { targets, indicators };
+    }
+    for (const origin of ["http://localhost:5500", "http://127.0.0.1:5500"]) {
+        assert.deepEqual(loadConfig(config, origin), { targets: [productionUrl], indicators: ["PRODUCTION · Live data"] });
+        assert.deepEqual(loadConfig(testConfig, origin), { targets: [testUrl], indicators: ["CSUPAK-TEST"] });
+        assert.deepEqual(loadConfig(testConfig, origin, true), { targets: [], indicators: ["CSUPAK-TEST"] });
+        assert.throws(() => loadConfig(wrongTestConfig, origin), /environment does not match/);
+    }
+    assert.deepEqual(loadConfig(testConfig, "http://127.0.0.1:8765"), { targets: [testUrl], indicators: ["CSUPAK-TEST"] });
+    assert.deepEqual(loadConfig(config, "https://csupak.vercel.app"), { targets: [productionUrl], indicators: [] });
+});

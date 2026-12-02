@@ -10,11 +10,16 @@ type Environment = {
     secretKeys?: string;
     setupRedirect?: string;
     resetRedirect?: string;
+    testCallbackOrigins?: string;
+    productionCallbackOrigins?: string;
 };
 
 const methods = "POST, OPTIONS";
 const requestHeaders = "authorization, apikey, content-type, x-client-info";
 const bearerPattern = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i;
+const testProject = "https://amgybdiyqqnhrfmsnsit.supabase.co";
+const productionProject = "https://muantngdsqojekqvrzpt.supabase.co";
+const liveServerOrigins = new Set(["http://localhost:5500", "http://127.0.0.1:5500"]);
 type CallerRpc = "get_my_role" | "admin_list_users" | "admin_list_users_with_onboarding" | "admin_list_my_interrupted_provisioning" | "admin_change_account_access" | "admin_update_user_name" |
     "admin_reserve_account_provisioning" | "admin_claim_provisioning_step" | "admin_claim_password_recovery";
 
@@ -33,7 +38,13 @@ function readConfig(env: Environment) {
             throw new Error("Invalid allowed origin");
         }
     }
-    return { baseUrl: url.origin, key, origins: new Set(origins) };
+    const configuredCallbacks = url.origin === testProject ? env.testCallbackOrigins
+        : url.origin === productionProject ? env.productionCallbackOrigins : undefined;
+    const callbacks = configuredCallbacks?.trim() ? configuredCallbacks.split(",").map((origin) => origin.trim()) : [];
+    if (callbacks.some((origin) => !liveServerOrigins.has(origin) || !origins.includes(origin))) {
+        throw new Error("Invalid Live Server callback origin");
+    }
+    return { baseUrl: url.origin, key, origins: new Set(origins), callbacks: new Set(callbacks) };
 }
 
 // Use the same caller credentials for GoTrue's user endpoint and PostgREST.
@@ -139,15 +150,18 @@ export function createHandler(env: Environment, fetcher: typeof fetch = fetch) {
             if (!role.ok) return failure(headers, 503, "service_unavailable");
             if (await role.json() !== "oswe_admin") return failure(headers, 403, "access_denied");
 
+            const callbackOrigin = origin && config.callbacks.has(origin) ? origin : null;
+            const setupRedirect = callbackOrigin ? `${callbackOrigin}/pages/account-setup.html` : env.setupRedirect;
             if (recoveryParams) {
+                const resetRedirect = callbackOrigin ? `${callbackOrigin}/pages/reset-password.html` : env.resetRedirect;
                 const data = await requestPasswordReset(recoveryParams, caller, config.baseUrl, config.key,
-                    env.secretKeys, env.resetRedirect, env.setupRedirect, fetcher);
+                    env.secretKeys, resetRedirect, setupRedirect, fetcher);
                 return json(headers, 200, { success: true, data });
             }
 
             if (provisioningParams) {
                 const data = await provisionAccount(provisioningParams, caller, config.baseUrl, config.key,
-                    env.secretKeys, env.setupRedirect, fetcher);
+                    env.secretKeys, setupRedirect, fetcher);
                 return json(headers, 200, { success: true, data });
             }
 

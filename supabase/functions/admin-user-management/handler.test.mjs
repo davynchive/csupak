@@ -688,6 +688,67 @@ test("create_user reserves, reconciles, creates Auth with the reserved marker, a
     }
 });
 
+test("Live Server selects only explicit TEST setup and reset callbacks", async () => {
+    const liveOrigins = ["http://localhost:5500", "http://127.0.0.1:5500"];
+    const testUrl = "https://amgybdiyqqnhrfmsnsit.supabase.co";
+    const allowedOrigins = [origin, ...liveOrigins].join(",");
+    const testCallbackOrigins = liveOrigins.join(",");
+    for (const site of [...liveOrigins, origin, null]) {
+        const dynamic = liveOrigins.includes(site);
+        const setup = harness([value(user), value("oswe_admin"), ...readyStart(), mailClaim(),
+            value("oswe_admin"), value({}), value("requested")],
+        { ...provisionEnvironment, supabaseUrl: testUrl, allowedOrigins, testCallbackOrigins });
+        const setupResponse = await setup.handle(request({ site, body: JSON.stringify(createUser) }));
+        await expectProvisioning(setupResponse, "profile_ready", "requested");
+        assert.equal(new URL(postMail(setup.calls)[0].url).searchParams.get("redirect_to"),
+            dynamic ? `${site}/pages/account-setup.html` : setupRedirect);
+
+        const reset = harness([...authorizedReset(), resetClaimed(), value("oswe_admin"), value({}), value("requested")],
+            { ...resetEnvironment, supabaseUrl: testUrl, allowedOrigins, testCallbackOrigins });
+        assert.equal((await reset.handle(request({ site, body: JSON.stringify(resetBody) }))).status, 200);
+        assert.equal(new URL(postMail(reset.calls)[0].url).searchParams.get("redirect_to"),
+            dynamic ? `${site}/pages/reset-password.html` : resetCallback);
+    }
+
+    const production = harness([...authorizedReset(), resetClaimed(), value("oswe_admin"), value({}), value("requested")],
+        { ...resetEnvironment, allowedOrigins, testCallbackOrigins });
+    assert.equal((await production.handle(request({ site: liveOrigins[0], body: JSON.stringify(resetBody) }))).status, 200);
+    assert.equal(new URL(postMail(production.calls)[0].url).searchParams.get("redirect_to"), resetCallback);
+
+    const denied = harness([], { ...resetEnvironment, supabaseUrl: testUrl, allowedOrigins, testCallbackOrigins });
+    await expectError(await denied.handle(request({ method: "OPTIONS", site: "http://localhost:5501" })), 403, "origin_not_allowed");
+    const badConfig = harness([], { ...resetEnvironment, supabaseUrl: testUrl, allowedOrigins,
+        testCallbackOrigins: "https://untrusted.example.invalid" });
+    await expectError(await badConfig.handle(request()), 503, "service_unavailable");
+});
+
+test("production Live Server callbacks are opt-in and preserve hosted fallbacks", async () => {
+    const localSites = ["http://localhost:5500", "http://127.0.0.1:5500"];
+    const hosted = "https://csupak.vercel.app";
+    const production = { ...resetEnvironment, supabaseUrl: "https://muantngdsqojekqvrzpt.supabase.co",
+        allowedOrigins: [hosted, ...localSites].join(","), setupRedirect: `${hosted}/pages/account-setup.html`,
+        resetRedirect: `${hosted}/pages/reset-password.html` };
+    for (const enabled of [false, true]) {
+        for (const site of [...localSites, hosted, null]) {
+            const settings = { ...production, testCallbackOrigins: localSites.join(","),
+                productionCallbackOrigins: enabled ? localSites.join(",") : undefined };
+            const destination = enabled && localSites.includes(site) ? site : hosted;
+            const setup = harness([value(user), value("oswe_admin"), ...readyStart(), mailClaim(),
+                value("oswe_admin"), value({}), value("requested")], settings);
+            await expectProvisioning(await setup.handle(request({ site, body: JSON.stringify(createUser) })), "profile_ready", "requested");
+            assert.equal(new URL(postMail(setup.calls)[0].url).searchParams.get("redirect_to"), `${destination}/pages/account-setup.html`);
+
+            const reset = harness([...authorizedReset(), resetClaimed(), value("oswe_admin"), value({}), value("requested")], settings);
+            assert.equal((await reset.handle(request({ site, body: JSON.stringify(resetBody) }))).status, 200);
+            assert.equal(new URL(postMail(reset.calls)[0].url).searchParams.get("redirect_to"), `${destination}/pages/reset-password.html`);
+        }
+    }
+    const unapproved = harness([], { ...production, productionCallbackOrigins: localSites[0] });
+    await expectError(await unapproved.handle(request({ method: "OPTIONS", site: "http://localhost:5501" })), 403, "origin_not_allowed");
+    const invalid = harness([], { ...production, productionCallbackOrigins: hosted });
+    await expectError(await invalid.handle(request()), 503, "service_unavailable");
+});
+
 test("provisioning rejects invalid input, arbitrary fields and ineligible administrators", async () => {
     const { handle, calls } = harness([], provisionEnvironment);
     for (const input of [

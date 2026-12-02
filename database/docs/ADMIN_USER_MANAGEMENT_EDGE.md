@@ -40,6 +40,8 @@ The repository-local CLI reports version **2.119.0**. The Settings page loads `s
 | `ADMIN_USER_MANAGEMENT_ALLOWED_ORIGINS` | Edge Function environment setting. Comma-separated exact origins. Use `http://127.0.0.1:8765` for the current TEST frontend. |
 | `ADMIN_USER_MANAGEMENT_SETUP_REDIRECT_URL` | Fixed absolute setup callback URL. Use `http://127.0.0.1:8765/pages/account-setup.html` for the local TEST frontend. Add the same URL to the TEST Auth redirect allowlist. Use an explicitly approved HTTPS URL for any hosted frontend. |
 | `ADMIN_USER_MANAGEMENT_PASSWORD_RESET_REDIRECT_URL` | Fixed absolute recovery callback URL. Use `http://127.0.0.1:8765/pages/reset-password.html` for the local TEST frontend. Add the exact URL to the TEST Auth redirect allowlist. A hosted value must use HTTPS and end in `/pages/reset-password.html`. |
+| `ADMIN_USER_MANAGEMENT_TEST_CALLBACK_ORIGINS` | Optional. Comma-separated exact Live Server origins for CSUPAK-TEST only. Both origins must also appear in the CORS allowlist. Requests without a configured Live Server origin use the fixed callbacks above. |
+| `ADMIN_USER_MANAGEMENT_PRODUCTION_CALLBACK_ORIGINS` | Optional production opt-in. The two exact `5500` origins must also be in production's CORS allowlist. The deployed website and requests without a listed loopback origin use the existing fixed production callbacks. |
 
 The caller client continues to use the publishable key and caller JWT. Only provisioning initializes the privileged client. It sends the hosted secret in the `apikey` header for Auth administration and the two service RPCs. The public recovery endpoint uses the publishable key without an administrator session or PKCE verifier. Missing or invalid provisioning configuration returns a sanitized `503` for those actions and leaves the existing actions available. [Supabase Edge environment variables](https://supabase.com/docs/guides/functions/secrets) · [Supabase API key headers](https://supabase.com/docs/guides/getting-started/api-keys)
 
@@ -413,6 +415,42 @@ Migration `202611260002_reuse_provisioned_email.sql` retains every receipt and m
 **Production migration applied and verified on 2026-11-26.** The migration file matched reviewed commit `26987ff` and was run by absolute path from the isolated production CLI work directory. The precheck confirmed the scoped backup checksums and live record fingerprints and found no current Auth email, pending email change, linked identity, or unfinished provisioning conflict for the affected address. The postcheck confirmed the valid partial unique index, validated release check, exact RPC body, unchanged execution grants, and private ledger RLS. Fingerprints matched for the existing provisioning and audit records. Production counts remained 3 Auth users, 3 profiles, and 20 students. The maintainer subsequently confirmed production email reuse was verified.
 
 To verify on hosted TEST after migration approval, confirm the SQL Editor project is `amgybdiyqqnhrfmsnsit`, then run `migrations/202611260002_reuse_provisioned_email.sql` once as the provisioning owner. The existing Edge Function works with the revised RPC. Use two reachable disposable addresses. Provision the first address, complete setup and activation, confirm an email change to the second address, then delete only the disposable account using the existing TEST cleanup procedure. With the conflict query, the original address should show zero Auth and unfinished matches and a completed receipt. Create a new account with the first address and verify that it receives a new target UUID. Submitting a distinct request while the replacement is pending must produce a conflict. Complete the replacement's onboarding before cleanup so a future test can reuse the address. Retain both provisioning receipts. Run the isolated SQL suite with `python scripts/test-provisioning-db.py` for the pending-change, linked-identity, and replay assertions.
+
+### Local development with VS Code Live Server
+
+Use **Go Live** in the original repository window for ordinary development with production accounts. On a loopback URL the page displays **PRODUCTION · Live data**. The production site has no local environment indicator. The production Edge Function and Auth configuration below support both approved port `5500` origins.
+
+For changes that should use isolated data, use the optional **CSUPAK-TEST** workflow:
+
+1. Install the Live Server extension and stop any Live Server instance already using port `5500`. If `.csupak-test.local.json` does not exist, run `./scripts/start-test.ps1` once to configure CSUPAK-TEST, then press **Ctrl+C**.
+2. In the original repository terminal, run `./scripts/start-test.ps1 -LiveServer`. Click **Go Live** in the temporary VS Code window. Open `http://127.0.0.1:5500/` or `http://localhost:5500/` and sign in with a TEST account. Use one hostname consistently during a session.
+3. Edit and save in the original repository window. The launcher mirrors frontend files into the temporary workspace and Live Server reloads the browser. The generated client uses the TEST project and publishable key and displays **CSUPAK-TEST**. The launcher rejects a different project, and the generated client refuses an environment and project mismatch. The local config is Git-ignored and the temporary workspace is outside Git.
+4. To stop, close the temporary VS Code window or click **Stop Live Server**, then press **Q** in the launcher terminal to remove its temporary files. `./scripts/start-test.ps1` still serves an isolated TEST copy on `127.0.0.1:8765`.
+
+TEST CORS allows `http://127.0.0.1:8765`, `http://localhost:5500`, and `http://127.0.0.1:5500`. `ADMIN_USER_MANAGEMENT_TEST_CALLBACK_ORIGINS` applies only to CSUPAK-TEST. TEST Auth allows `/pages/account-setup.html`, `/pages/reset-password.html`, and `/pages/settings.html` on all three origins. The TEST recovery template recognizes the exact setup and reset URLs and preserves the fallback link. Fixed callback settings still serve the `8765` launcher.
+
+On 2026-12-01, both Live Server hostnames served the isolated TEST frontend on port `5500`. A source file could be added, edited, and removed in the original checkout, with each change visible in the temporary site. The `8765` launcher continued to serve TEST. The hosted CORS preflight accepted the three configured origins and rejected an unconfigured port. All nine exact Auth redirects were present. The earlier hosted account flows used disposable accounts and verified Auth behavior without verifying inbox delivery.
+
+#### Production Live Server configuration
+
+1. In project `muantngdsqojekqvrzpt`, append `http://localhost:5500` and `http://127.0.0.1:5500` to `ADMIN_USER_MANAGEMENT_ALLOWED_ORIGINS`. Retain `https://csupak.vercel.app` and any existing approved origins. Set `ADMIN_USER_MANAGEMENT_PRODUCTION_CALLBACK_ORIGINS` to `http://localhost:5500,http://127.0.0.1:5500`. Keep the two existing fixed HTTPS callback values and `verify_jwt = true`.
+2. In **Authentication → URL Configuration → Redirect URLs**, append these exact entries. Keep the existing Site URL and redirect URLs.
+
+   ```text
+   http://localhost:5500/pages/account-setup.html
+   http://localhost:5500/pages/reset-password.html
+   http://localhost:5500/pages/settings.html
+   http://127.0.0.1:5500/pages/account-setup.html
+   http://127.0.0.1:5500/pages/reset-password.html
+   http://127.0.0.1:5500/pages/settings.html
+   ```
+
+3. In the production **Reset password** email template, extend the existing exact setup and reset conditions to include their two new loopback URLs. Keep the token-hash fragment format, existing hosted branches, and fallback content. Keep the separate email-change template and confirmation policy in place. A loopback email link opens on the device that follows it, so use the hosted production website when issuing setup or reset links for someone on another device. [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) · [Email templates](https://supabase.com/docs/guides/auth/auth-email-templates)
+4. Deploy the reviewed `admin-user-management` function to the explicit production reference with `--use-api` and JWT verification enabled. Before committing the frontend changes, sign in on each local origin and confirm **Settings → Manage Users** loads without editing a record.
+
+On 2026-12-02, production `admin-user-management` v2 was deployed with `verify_jwt = true`. The six local Auth redirects were appended and the recovery template retained its hosted branches and fallback. The existing Site URL, confirmation settings, and SMTP configuration were preserved. The v1 source, previous CORS setting, and previous Auth configuration and recovery template were saved and checksummed outside the repository before the update.
+
+Production preflights accepted the two approved loopback origins and the hosted website. Requests from unapproved origins and unsigned administrative requests were rejected. The maintainer signed in with the existing production account at both local hostnames and confirmed **Settings → Manage Users** loaded successfully. Production inbox delivery was outside this verification.
 
 ### Phase 3 TEST checkpoint
 
