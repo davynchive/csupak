@@ -874,9 +874,14 @@ let allComplaints = [];
 
 let selectedComplaintId = null;
 
-const COMPLAINT_BATCH_SIZE = 500;
+let complaintPageTotal = 0;
+let complaintPageRequest = 0;
+let complaintPageLoading = false;
+let complaintSearchTimer;
+let linkedDetailsPending = Boolean(linkedComplaintId);
 
 const COMPLAINT_PAGE_SIZE = 25;
+const COMPLAINT_BATCH_SIZE = 500; // Status history retains its complete paginated read.
 
 let complaintsLoading = false;
 
@@ -1102,86 +1107,12 @@ async function unlockComplaints(event) {
 
     unlockButton.textContent = "Loading...";
 
-    const records = [];
-
-    const ids = new Set();
-
-    let expectedTotal = null;
-
-    let offset = 0;
-
     try {
-
-        do {
-
-            if (!isCurrent()) return;
-
-            const result = await supabaseClient.rpc("get_complaints_with_passkey",
-
-                { entered_passkey: passkey }, { count: "exact" })
-
-                .order("date_reported", { ascending: false })
-
-                .order("created_at", { ascending: false, nullsFirst: true })
-
-                .order("id", { ascending: false })
-
-                .range(offset, offset + COMPLAINT_BATCH_SIZE - 1);
-
-            if (!isCurrent()) return;
-
-            if (result.error) throw result.error;
-
-            if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) ||
-
-                result.count < 0 || result.data.length > COMPLAINT_BATCH_SIZE) {
-
-                throw new Error("Invalid complaint batch returned.");
-
-            }
-
-            if (expectedTotal === null) expectedTotal = result.count;
-
-            if (result.count !== expectedTotal) throw new Error("Complaint count changed while loading.");
-
-            if (!result.data.length && offset < expectedTotal) throw new Error("Premature empty complaint batch.");
-
-            for (const record of result.data) {
-
-                if (!record || typeof record !== "object" || Array.isArray(record) ||
-
-                    !["string", "number"].includes(typeof record.id) || !String(record.id).trim() ||
-
-                    (typeof record.id === "number" && !Number.isFinite(record.id))) {
-
-                    throw new Error("Invalid complaint record returned.");
-
-                }
-
-                const id = String(record.id);
-
-                if (ids.has(id)) throw new Error("Duplicate complaint ID returned.");
-
-                ids.add(id);
-
-                records.push(record);
-
-            }
-
-            offset += result.data.length;
-
-        } while (offset < expectedTotal);
-
-        if (records.length !== expectedTotal || ids.size !== expectedTotal) {
-
-            throw new Error("Incomplete complaint dataset returned.");
-
-        }
-
-        allComplaints = records;
-
+        const firstPage = await fetchComplaintPage(passkey);
+        if (!isCurrent()) return;
+        allComplaints = firstPage.rows;
+        complaintPageTotal = firstPage.total;
         currentPasskey = passkey;
-
         complaintsComplete = true;
 
         passkeyInput.value = "";
@@ -1227,9 +1158,9 @@ async function unlockComplaints(event) {
             renderComplaints();
 
             if (complaintsComplete && currentPasskey) {
-                if (linkedComplaintId) {
+                if (linkedDetailsPending && linkedComplaintId) {
+                    linkedDetailsPending = false;
                     const linked = allComplaints.find(item => String(item.id) === linkedComplaintId);
-                    linkedComplaintId = null;
                     if (linked) openFullDetails(linked, lockButton);
                     else showToast("The linked complaint is unavailable.", "warning");
                 }
@@ -1247,6 +1178,9 @@ async function unlockComplaints(event) {
  
 
 function lockComplaints() {
+    clearTimeout(complaintSearchTimer);
+    ++complaintPageRequest;
+    complaintPageLoading = false;
 
     closeComplaintNotes(false, true);
 
@@ -1322,219 +1256,111 @@ function lockComplaints() {
 
  
 
-function getFilteredComplaints() {
-
- 
-
-    const search =
-
-        searchInput.value
-
-            .trim()
-
-            .toLowerCase();
-
- 
-
- 
-
-    const status =
-
-        statusFilter.value;
-
- 
-
- 
-
-    return allComplaints.filter(
-
-        function (complaint) {
-
- 
-
-            const text =
-
-                (
-
-                    String(
-
-                        complaint.complainant_name ||
-
-                        ""
-
-                    ) +
-
-                    " " +
-
-                    String(
-
-                        complaint.what_happened ||
-
-                        ""
-
-                    ) +
-
-                    " " +
-
-                    String(
-
-                        complaint.who_involved ||
-
-                        ""
-
-                    )
-
-                ).toLowerCase();
-
- 
-
- 
-
-            const matchesSearch =
-
-                !search ||
-
-                text.includes(
-
-                    search
-
-                );
-
- 
-
- 
-
-            const matchesStatus =
-
-                !status ||
-
-                complaint.complaint_status ===
-
-                    status;
-
- 
-
- 
-
-            return (
-
-                matchesSearch &&
-
-                matchesStatus
-
-            );
-
-        }
-
-    );
-
+async function fetchComplaintPage(passkey) {
+    const { data, error } = await supabaseClient.rpc("get_complaint_page", {
+        p_passkey: passkey, p_search: searchInput.value, p_status: statusFilter.value,
+        p_offset: (currentComplaintPage - 1) * COMPLAINT_PAGE_SIZE, p_limit: COMPLAINT_PAGE_SIZE,
+        p_id: linkedComplaintId,
+    });
+    if (error || !Array.isArray(data?.rows) || !Number.isSafeInteger(data.total) || data.total < 0 ||
+        data.rows.length !== Math.min(COMPLAINT_PAGE_SIZE, Math.max(0, data.total - (currentComplaintPage - 1) * COMPLAINT_PAGE_SIZE)) ||
+        data.rows.some(row => !row || !interviewTracking.complaintId(row.id)) ||
+        new Set(data.rows.map(row => String(row.id))).size !== data.rows.length) {
+        throw error ?? new Error("Invalid complaint page.");
+    }
+    return data;
 }
 
- 
-
- 
+async function loadComplaintPage() {
+    if (!complaintsComplete || !currentPasskey) return;
+    clearTimeout(complaintSearchTimer);
+    const request = ++complaintPageRequest;
+    const session = complaintRequestToken;
+    const isCurrent = () => request === complaintPageRequest && session === complaintRequestToken && !!currentPasskey;
+    complaintPageLoading = true;
+    complaintsLoadError = null;
+    renderComplaints();
+    try {
+        const data = await fetchComplaintPage(currentPasskey);
+        if (!isCurrent()) return;
+        const pageCount = Math.max(1, Math.ceil(data.total / COMPLAINT_PAGE_SIZE));
+        if (currentComplaintPage > pageCount) {
+            currentComplaintPage = pageCount;
+            return void loadComplaintPage();
+        }
+        allComplaints = data.rows;
+        complaintPageTotal = data.total;
+    } catch {
+        if (!isCurrent()) return;
+        allComplaints = [];
+        complaintsLoadError = "Unable to load complaint records. Try again.";
+    } finally {
+        if (isCurrent()) {
+            complaintPageLoading = false;
+            renderComplaints();
+        }
+    }
+}
 
 function renderComplaints() {
+    complaintRecords.replaceChildren();
+    if (complaintsLoading || !complaintsComplete || !currentPasskey) return;
 
-    if (complaintsLoading || !complaintsComplete || !currentPasskey) {
-
-        complaintRecords.innerHTML = "";
-
-        return;
-
+    if (linkedComplaintId) {
+        const scope = document.createElement("p");
+        scope.className = "interview-scope";
+        scope.textContent = "Showing Complaint #" + linkedComplaintId;
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.className = "interview-link";
+        clear.textContent = "Show all complaints";
+        clear.addEventListener("click", () => {
+            linkedComplaintId = null;
+            const url = new URL(location.href);
+            url.searchParams.delete("complaint");
+            history.replaceState(null, "", url);
+            resetComplaintPage();
+        });
+        scope.append(clear);
+        complaintRecords.append(scope);
     }
 
- 
-
-    const records =
-
-        getFilteredComplaints();
-
- 
-
-    const pageCount = Math.max(1, Math.ceil(records.length / COMPLAINT_PAGE_SIZE));
-
-    currentComplaintPage = Math.min(Math.max(1, currentComplaintPage), pageCount);
-
- 
-
- 
-
-    complaintRecords.innerHTML =
-
-        "";
-
- 
-
- 
-
-    if (
-
-        records.length === 0
-
-    ) {
-
- 
-
-        complaintRecords.innerHTML =
-
-            "<div class=\"rounded-2xl bg-white p-8 text-center shadow-sm\">" +
-
-                "<p class=\"text-sm text-gray-500\">" +
-
-                    "No complaint records found." +
-
-                "</p>" +
-
-            "</div>";
-
- 
-
-        return;
-
-    }
-
- 
-
- 
-
-    records.slice((currentComplaintPage - 1) * COMPLAINT_PAGE_SIZE, currentComplaintPage * COMPLAINT_PAGE_SIZE).forEach(
-
-        function (complaint) {
-
- 
-
-            complaintRecords.appendChild(
-
-                createComplaintCard(
-
-                    complaint
-
-                )
-
-            );
-
+    if (complaintPageLoading || complaintsLoadError || !allComplaints.length) {
+        const message = document.createElement("p");
+        message.className = "rounded-2xl bg-white p-8 text-center text-sm text-gray-600 shadow-sm";
+        message.setAttribute("role", complaintsLoadError ? "alert" : "status");
+        message.textContent = complaintsLoadError || (complaintPageLoading ? "Loading complaints..." : "No complaint records found.");
+        if (complaintsLoadError) {
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "interview-link ml-2";
+            retry.textContent = "Retry";
+            retry.addEventListener("click", () => void loadComplaintPage());
+            message.append(retry);
         }
+        complaintRecords.append(message);
+        return;
+    }
 
-    );
-
-    renderComplaintPagination(records.length, pageCount);
-
+    for (const complaint of allComplaints) complaintRecords.append(createComplaintCard(complaint));
+    const pageCount = Math.max(1, Math.ceil(complaintPageTotal / COMPLAINT_PAGE_SIZE));
+    renderComplaintPagination(complaintPageTotal, pageCount);
 }
-
- 
-
- 
 
 function resetComplaintPage() {
-
     currentComplaintPage = 1;
-
-    renderComplaints();
-
+    void loadComplaintPage();
 }
 
- 
+function queueComplaintSearch() {
+    if (!currentPasskey || !complaintsComplete) return;
+    clearTimeout(complaintSearchTimer);
+    ++complaintPageRequest;
+    complaintPageLoading = true;
+    complaintsLoadError = null;
+    renderComplaints();
+    complaintSearchTimer = setTimeout(resetComplaintPage, 300);
+}
 
 function renderComplaintPagination(total, pageCount) {
 
@@ -1576,7 +1402,7 @@ function renderComplaintPagination(total, pageCount) {
 
             currentComplaintPage += direction;
 
-            renderComplaints();
+            void loadComplaintPage();
 
         });
 
@@ -1986,7 +1812,8 @@ async function updateStatus(complaintId, newStatus, control) {
 
         if (current) current.complaint_status = newStatus;
 
-        renderComplaintReport();
+        void loadComplaintReportSources(complaintReportPeriod.value);
+        void loadComplaintPage();
 
         showToast("Updated successfully.", "success");
 
@@ -2452,7 +2279,7 @@ searchInput.addEventListener(
 
     "input",
 
-    resetComplaintPage
+    queueComplaintSearch
 
 );
 
@@ -2572,9 +2399,9 @@ const complaintReportState = document.getElementById("complaintReportState");
 
 const complaintReportOutput = document.getElementById("complaintReportOutput");
 
-let complaintReportMappings = new Map();
+let complaintReportData = null;
 
-let complaintReportComplaineeMappings = new Map();
+
 
 let complaintReportReady = false;
 
@@ -2583,44 +2410,6 @@ let complaintReportLoadToken = 0;
 let complaintReportSession = null;
 
  
-
-function reportId(value) {
-
-    if ((typeof value !== "string" && typeof value !== "number") ||
-
-        (typeof value === "number" && !Number.isSafeInteger(value)) || !/^[1-9]\d*$/.test(String(value))) {
-
-        throw new Error("Invalid reporting ID.");
-
-    }
-
-    return String(value);
-
-}
-
-function complaintDatePeriod(value) {
-
-    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) {
-
-        throw new Error("Invalid report date.");
-
-    }
-
-    const date = new Date(value + "T00:00:00Z");
-
-    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw new Error("Invalid report date.");
-
-    return value.slice(0, 7);
-
-}
-
-function currentComplaintManilaPeriod() {
-
-    const parts = new Intl.DateTimeFormat("en-US", {timeZone:"Asia/Manila",year:"numeric",month:"2-digit"}).formatToParts(new Date());
-
-    return parts.find(part => part.type === "year").value + "-" + parts.find(part => part.type === "month").value;
-
-}
 
 function complaintPeriodLabel(period) {
 
@@ -2642,9 +2431,7 @@ function resetComplaintReport() {
 
     complaintReportSession = null;
 
-    complaintReportMappings = new Map();
-
-    complaintReportComplaineeMappings = new Map();
+    complaintReportData = null;
 
     complaintReportGenerate.disabled = true;
 
@@ -2680,9 +2467,7 @@ function setComplaintReportUnavailable() {
 
     complaintReportReady = false;
 
-    complaintReportMappings = new Map();
-
-    complaintReportComplaineeMappings = new Map();
+    complaintReportData = null;
 
     complaintReportGenerate.disabled = true;
 
@@ -2690,282 +2475,61 @@ function setComplaintReportUnavailable() {
 
     complaintReportOutput.replaceChildren();
 
-    complaintReportState.textContent = "Report unavailable. Lock and unlock again to reload complete report data.";
+    complaintReportState.textContent = "Report unavailable. Select the month again or lock and unlock to retry.";
+    complaintReportPeriod.disabled = !complaintReportPeriod.options.length;
 
 }
 
-function populateComplaintReportPeriods() {
-
-    const current = currentComplaintManilaPeriod();
-
-    const recordPeriods = allComplaints.map(record => complaintDatePeriod(record.date_reported)).sort();
-
-    const start = recordPeriods.length && recordPeriods[0] < current ? recordPeriods[0] : current;
-
-    const end = recordPeriods.length && recordPeriods[recordPeriods.length - 1] > current ? recordPeriods[recordPeriods.length - 1] : current;
-
-    let [year, month] = start.split("-").map(Number);
-
+function populateComplaintReportPeriods(data) {
+    let [year, month] = data.first.split("-").map(Number);
     complaintReportPeriod.replaceChildren();
-
     const key = () => String(year).padStart(4,"0") + "-" + String(month).padStart(2,"0");
-
-    while (key() <= end) {
-
+    while (key() <= data.last) {
         const option = document.createElement("option");
-
         option.value = key();
-
         option.textContent = complaintPeriodLabel(key());
-
         complaintReportPeriod.appendChild(option);
-
         if (++month > 12) { month = 1; year++; }
+    }
+    complaintReportPeriod.value = data.period;
+}
 
+async function loadComplaintReportSources(preferred) {
+    if (!complaintReportAuthorized()) return;
+    if (!preferred) {
+        try { preferred = localStorage.getItem("csupakComplaintReportPeriod"); } catch { /* Optional preference. */ }
     }
 
-    let saved = null;
-
-    try { saved = localStorage.getItem("csupakComplaintReportPeriod"); } catch (_) { /* Storage is optional. */ }
-
-    complaintReportPeriod.value = Array.from(complaintReportPeriod.options).some(option => option.value === saved) ? saved : current;
-
-}
-
-async function loadComplaintReportSources() {
-
-    if (!complaintReportAuthorized()) return;
-
-    resetComplaintReport();
-
+    closeComplaintCollegeBreakdown();
     const session = complaintRequestToken;
-
-    const token = complaintReportLoadToken;
-
-    const passkey = currentPasskey;
-
-    const isCurrent = () => session === complaintRequestToken && token === complaintReportLoadToken &&
-
-        currentPasskey === passkey && complaintReportAuthorized();
-
-    const mappings = new Map();
-
-    const expectedIds = new Set();
-
-    const expectedRecords = new Map();
+    const token = ++complaintReportLoadToken;
+    const isCurrent = () => session === complaintRequestToken && token === complaintReportLoadToken && complaintReportAuthorized();
+    complaintReportReady = false;
+    complaintReportGenerate.disabled = true;
+    complaintReportOutput.replaceChildren();
+    complaintReportState.textContent = "Loading report data...";
 
     try {
-
-        for (const record of allComplaints) {
-
-            const id = reportId(record.id);
-
-            if (expectedIds.has(id)) throw new Error("Duplicate complaint.");
-
-            expectedIds.add(id);
-
-            expectedRecords.set(id, record);
-
-            complaintDatePeriod(record.date_reported);
-
-            if (record.complaint_category !== null && typeof record.complaint_category !== "string") throw new Error("Invalid category.");
-
-            if (!Object.prototype.hasOwnProperty.call(record, "complainee_course_id") ||
-                !Object.prototype.hasOwnProperty.call(record, "complainee_external_affiliation")) throw new Error("Complainee report fields are missing.");
-
-            const complaineeCourse = record.complainee_course_id === null ? null : reportId(record.complainee_course_id);
-
-            const externalAffiliation = record.complainee_external_affiliation;
-
-            if (externalAffiliation !== null && typeof externalAffiliation !== "string") throw new Error("Invalid complainee affiliation.");
-
-            if ((complaineeCourse !== null && externalAffiliation !== null) ||
-                (complaineeCourse === null && externalAffiliation !== null && !externalAffiliation.trim())) throw new Error("Invalid complainee source values.");
-
-        }
-
-        let expectedTotal = null;
-
-        let offset = 0;
-
-        do {
-
-            if (!isCurrent()) return;
-
-            const result = await supabaseClient.rpc("get_complaint_report_sources_with_passkey",
-
-                {entered_passkey: passkey}, {count:"exact"})
-
-                .order("complaint_id", {ascending:true}).range(offset, offset + COMPLAINT_BATCH_SIZE - 1);
-
-            if (!isCurrent()) return;
-
-            if (result.error) throw result.error;
-
-            if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) || result.count < 0 || result.data.length > COMPLAINT_BATCH_SIZE) throw new Error("Invalid report batch.");
-
-            if (expectedTotal === null) expectedTotal = result.count;
-
-            if (result.count !== expectedTotal || (!result.data.length && offset < expectedTotal)) throw new Error("Incomplete report sources.");
-
-            for (const source of result.data) {
-
-                if (!source || typeof source !== "object" || Array.isArray(source)) throw new Error("Invalid report source.");
-
-                const id = reportId(source.complaint_id);
-
-                if (mappings.has(id) || !expectedIds.has(id)) throw new Error("Report ID mismatch.");
-
-                const course = source.complainant_course_id === null ? null : reportId(source.complainant_course_id);
-
-                const college = source.college_id === null ? null : reportId(source.college_id);
-
-                if (college !== null && (course === null || typeof source.college_code !== "string" || !source.college_code.trim() ||
-
-                    typeof source.college_name !== "string" || !source.college_name.trim())) throw new Error("Invalid college mapping.");
-
-                if (college === null && (source.college_code !== null || source.college_name !== null)) throw new Error("Invalid unresolved mapping.");
-
-                mappings.set(id, {courseId:course, collegeId:college, code:source.college_code, name:source.college_name});
-
-            }
-
-            offset += result.data.length;
-
-        } while (offset < expectedTotal);
-
-        if (offset !== expectedTotal || mappings.size !== expectedTotal || mappings.size !== expectedIds.size ||
-
-            Array.from(expectedIds).some(id => !mappings.has(id))) throw new Error("Report source set mismatch.");
-
-        // Also detect course changes between the two complete reads.
-
-        for (const record of allComplaints) {
-
-            const course = record.complainant_course_id === null ? null : reportId(record.complainant_course_id);
-
-            if (course !== mappings.get(reportId(record.id)).courseId) throw new Error("Course mapping changed.");
-
-        }
-
-        const collegeLabels = new Map();
-
-        for (const mapping of mappings.values()) {
-
-            if (mapping.collegeId === null) continue;
-
-            const label = JSON.stringify([mapping.code, mapping.name]);
-
-            if (collegeLabels.has(mapping.collegeId) && collegeLabels.get(mapping.collegeId) !== label) throw new Error("College mapping changed.");
-
-            collegeLabels.set(mapping.collegeId, label);
-
-        }
-
-        const complaineeMappings = new Map();
-
-        const complaineeCollegeLabels = new Map();
-
-        let complaineeExpectedTotal = null;
-
-        let complaineeOffset = 0;
-
-        do {
-
-            if (!isCurrent()) return;
-
-            const result = await supabaseClient.rpc("get_complaint_report_sources_with_passkey_v2",
-
-                {entered_passkey: passkey}, {count:"exact"})
-
-                .order("complaint_id", {ascending:true}).range(complaineeOffset, complaineeOffset + COMPLAINT_BATCH_SIZE - 1);
-
-            if (!isCurrent()) return;
-
-            if (result.error) throw result.error;
-
-            if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) || result.count < 0 || result.data.length > COMPLAINT_BATCH_SIZE) throw new Error("Invalid complainee report batch.");
-
-            if (complaineeExpectedTotal === null) complaineeExpectedTotal = result.count;
-
-            if (result.count !== complaineeExpectedTotal || (!result.data.length && complaineeOffset < complaineeExpectedTotal)) throw new Error("Incomplete complainee report sources.");
-
-            for (const source of result.data) {
-
-                if (!source || typeof source !== "object" || Array.isArray(source)) throw new Error("Invalid complainee report source.");
-
-                const id = reportId(source.complaint_id);
-
-                if (complaineeMappings.has(id) || !expectedIds.has(id)) throw new Error("Complainee report ID mismatch.");
-
-                const course = source.complainee_course_id === null ? null : reportId(source.complainee_course_id);
-
-                const affiliation = source.complainee_external_affiliation;
-
-                if (affiliation !== null && (typeof affiliation !== "string" || !affiliation.trim())) throw new Error("Invalid external affiliation mapping.");
-
-                if (course !== null && affiliation !== null) throw new Error("Conflicting complainee report mapping.");
-
-                const record = expectedRecords.get(id);
-
-                const recordCourse = record.complainee_course_id === null ? null : reportId(record.complainee_course_id);
-
-                if (course !== recordCourse || affiliation !== record.complainee_external_affiliation) throw new Error("Complainee source changed.");
-
-                const college = source.college_id === null ? null : reportId(source.college_id);
-
-                if (college !== null && (course === null || typeof source.college_code !== "string" || !source.college_code.trim() ||
-
-                    typeof source.college_name !== "string" || !source.college_name.trim())) throw new Error("Invalid complainee college mapping.");
-
-                if (college === null && (source.college_code !== null || source.college_name !== null)) throw new Error("Invalid unresolved complainee mapping.");
-
-                complaineeMappings.set(id, {courseId:course, externalAffiliation:affiliation, collegeId:college, code:source.college_code, name:source.college_name});
-
-            }
-
-            complaineeOffset += result.data.length;
-
-        } while (complaineeOffset < complaineeExpectedTotal);
-
-        if (complaineeOffset !== complaineeExpectedTotal || complaineeMappings.size !== complaineeExpectedTotal || complaineeMappings.size !== expectedIds.size ||
-
-            Array.from(expectedIds).some(id => !complaineeMappings.has(id))) throw new Error("Complainee report source set mismatch.");
-
-        for (const mapping of complaineeMappings.values()) {
-
-            if (mapping.collegeId === null) continue;
-
-            const label = JSON.stringify([mapping.code, mapping.name]);
-
-            if (complaineeCollegeLabels.has(mapping.collegeId) && complaineeCollegeLabels.get(mapping.collegeId) !== label) throw new Error("Complainee college mapping changed.");
-
-            complaineeCollegeLabels.set(mapping.collegeId, label);
-
-        }
-
+        const { data, error } = await supabaseClient.rpc("get_complaint_month_report", {
+            p_passkey: currentPasskey, p_month: reportMonthKey(preferred) ? preferred + "-01" : null,
+        });
         if (!isCurrent()) return;
-
-        populateComplaintReportPeriods();
-
-        complaintReportMappings = mappings;
-
-        complaintReportComplaineeMappings = complaineeMappings;
-
+        if (error || !reportMonthKey(data?.first) || !reportMonthKey(data.last) || !reportMonthKey(data.period) ||
+            data.period < data.first || data.period > data.last || !Array.isArray(data.counts) ||
+            !Number.isSafeInteger(data.total) || data.total < 0) throw error ?? new Error("Invalid monthly report.");
+        complaintReportData = data;
+        populateComplaintReportPeriods(data);
         complaintReportSession = session;
-
         complaintReportReady = true;
-
         complaintReportPeriod.disabled = false;
-
         renderComplaintReport();
-
-    } catch (_) {
-
+    } catch {
         if (isCurrent()) setComplaintReportUnavailable();
-
     }
+}
 
+function reportMonthKey(value) {
+    return typeof value === "string" && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value);
 }
 
 function aggregateComplaintReport(period) {
@@ -2980,55 +2544,47 @@ function aggregateComplaintReport(period) {
 
     let total = 0, unknownStatuses = 0;
 
-    for (const record of allComplaints) {
-
-        if (complaintDatePeriod(record.date_reported) !== period) continue;
-
-        total++;
+    if (complaintReportData?.period !== period) throw new Error("Report period changed.");
+    for (const record of complaintReportData.counts) {
+        const amount = record.amount;
+        if (!Number.isSafeInteger(amount) || amount < 1) throw new Error("Invalid report count.");
+        total += amount;
 
         const category = record.complaint_category === null ? "Uncategorized" :
 
             COMPLAINT_REPORT_CATEGORIES.includes(record.complaint_category) ? record.complaint_category : "Unrecognized Category";
 
-        categories.set(category, (categories.get(category) || 0) + 1);
+        categories.set(category, (categories.get(category) || 0) + amount);
 
-        if (statuses.has(record.complaint_status)) statuses.set(record.complaint_status, statuses.get(record.complaint_status) + 1);
+        if (statuses.has(record.complaint_status)) statuses.set(record.complaint_status, statuses.get(record.complaint_status) + amount);
 
-        else unknownStatuses++;
+        else unknownStatuses += amount;
 
-        const mapping = complaintReportMappings.get(reportId(record.id));
+        const key = record.complainant_college;
 
-        if (!mapping) throw new Error("Missing mapping.");
+        if (!colleges.has(key)) colleges.set(key, {id:key,code:key === null ? "UNMAPPED" : record.complainant_code,
 
-        const key = mapping.collegeId; // null is distinct from every real college ID.
-
-        if (!colleges.has(key)) colleges.set(key, {id:key,code:key === null ? "UNMAPPED" : mapping.code,
-
-            name:key === null ? "Unmapped College" : mapping.name,total:0,categories:new Map()});
+            name:key === null ? "Unmapped College" : record.complainant_name,total:0,categories:new Map()});
 
         const college = colleges.get(key);
 
-        college.total++;
+        college.total += amount;
 
-        college.categories.set(category, (college.categories.get(category) || 0) + 1);
-
-        const complaineeMapping = complaintReportComplaineeMappings.get(reportId(record.id));
-
-        if (!complaineeMapping) throw new Error("Missing complainee mapping.");
+        college.categories.set(category, (college.categories.get(category) || 0) + amount);
 
         let complaineeKey, complaineeGroup;
 
-        if (complaineeMapping.courseId !== null) {
+        if (record.has_complainee_course) {
 
-            if (complaineeMapping.collegeId === null) {
+            if (record.complainee_college === null) {
                 complaineeKey = "unmapped-course";
                 complaineeGroup = {id:complaineeKey,kind:"unmapped",order:3,code:"UNMAPPED",name:"Unmapped College"};
             } else {
-                complaineeKey = "college:" + complaineeMapping.collegeId;
-                complaineeGroup = {id:complaineeMapping.collegeId,kind:"college",order:0,code:complaineeMapping.code,name:complaineeMapping.name};
+                complaineeKey = "college:" + record.complainee_college;
+                complaineeGroup = {id:record.complainee_college,kind:"college",order:0,code:record.complainee_code,name:record.complainee_name};
             }
 
-        } else if (complaineeMapping.externalAffiliation !== null) {
+        } else if (record.external) {
 
             complaineeKey = "external";
             complaineeGroup = {id:complaineeKey,kind:"external",order:1,code:"EXTERNAL",name:"Others / External"};
@@ -3046,9 +2602,9 @@ function aggregateComplaintReport(period) {
 
         const complaineeCollege = complaineeColleges.get(complaineeKey);
 
-        complaineeCollege.total++;
+        complaineeCollege.total += amount;
 
-        complaineeCollege.categories.set(category,(complaineeCollege.categories.get(category)||0)+1);
+        complaineeCollege.categories.set(category,(complaineeCollege.categories.get(category)||0)+amount);
 
     }
 
@@ -3060,7 +2616,7 @@ function aggregateComplaintReport(period) {
 
     const orderedComplaineeColleges = Array.from(complaineeColleges.values()).sort((a,b) => a.order - b.order || a.code.localeCompare(b.code) || a.name.localeCompare(b.name));
 
-    if (Array.from(categories.values()).reduce((a,b)=>a+b,0) !== total || orderedColleges.reduce((sum,c)=>sum+c.total,0) !== total) throw new Error("Report totals mismatch.");
+    if (total !== complaintReportData.total || Array.from(categories.values()).reduce((a,b)=>a+b,0) !== total || orderedColleges.reduce((sum,c)=>sum+c.total,0) !== total) throw new Error("Report totals mismatch.");
 
     if (orderedComplaineeColleges.reduce((sum,c)=>sum+c.total,0) !== total) throw new Error("Complainee report totals mismatch.");
 
@@ -3355,7 +2911,7 @@ complaintReportPeriod.addEventListener("change", () => {
 
     try { localStorage.setItem("csupakComplaintReportPeriod", complaintReportPeriod.value); } catch (_) { /* Optional preference. */ }
 
-    renderComplaintReport();
+    void loadComplaintReportSources(complaintReportPeriod.value);
 
 });
 
@@ -3627,7 +3183,8 @@ async function saveComplaintNotes(event) {
 
         closeComplaintNotes();
 
-        renderComplaintReport();
+        void loadComplaintReportSources(complaintReportPeriod.value);
+        void loadComplaintPage();
 
         showToast("Updated successfully.", "success");
 

@@ -50,11 +50,13 @@ test("reschedule keeps the form draft and requires review before retrying a stal
     const form = { reportValidity: () => true, querySelectorAll: () => [save], querySelector: () => save };
     let feedback;
     let closed = false;
+    let refreshed = 0;
     const context = {
         rescheduleForm: form, newScheduledDate: date, newScheduledTime: time, rescheduleRemarks: remarks,
         selectedCallSlipId: 9, rescheduleVersion: version, rescheduleNeedsReview: false, isSavingReschedule: false,
         callSlipMutations: new Set(), callSlipsComplete: true,
         updateLoadedCallSlip() {}, renderCallSlips() {}, closeReschedule() { closed = true; },
+        loadCallSlips() { refreshed++; },
         recordWriteFeedback(_message, options) { feedback = options; },
         async saveRecordVersion(_rpc, _id, expected, payload) {
             calls.push({ expected, payload });
@@ -70,6 +72,7 @@ test("reschedule keeps the form draft and requires review before retrying a stal
     await submit(event);
     assert.equal(save.disabled, true);
     assert.equal(remarks.value, "Keep my draft");
+    assert.equal(refreshed, 0);
     assert.match(feedback.review, /Newer value/);
     await submit(event);
     assert.equal(calls.length, 1);
@@ -79,4 +82,5 @@ test("reschedule keeps the form draft and requires review before retrying a stal
     assert.deepEqual(calls.map(call => call.expected), [version, changed]);
     assert.equal(calls[1].payload.p_remarks, "Keep my draft");
     assert.equal(closed, true);
+    assert.equal(refreshed, 1);
 });

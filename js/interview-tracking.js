@@ -43,28 +43,5 @@ const interviewTracking = (() => {
         return call.interview_status === "Reschedule" ? "reschedule" : "waiting";
     }
 
-    function filterGroups(groups, { query = "", status = "", callNumber = "", workflow = "", linked = null } = {}, now = Date.now()) {
-        const search = query.trim().toLowerCase();
-        const results = [];
-        for (const group of groups) {
-            if (linked && group.complaintId !== linked) continue;
-            const current = group.calls.at(-1);
-            const state = callState(current, now);
-            const needsFirst = !group.calls.some(call => Number(call.call_number) === 1);
-            if (workflow === "first" ? !needsFirst : workflow && state !== workflow) continue;
-            const matchesGroup = !search || group.complaintId.includes(search) || group.involvedName.toLowerCase().includes(search);
-            const calls = ((workflow === "upcoming" || workflow === "overdue") ? [current] : group.calls).filter(call => {
-                if (workflow !== "first" && ((status && (call.interview_status || "Pending") !== status) ||
-                    (callNumber && Number(call.call_number) !== Number(callNumber)))) return false;
-                return matchesGroup || [call.student_name, call.course_year, call.remarks, call.received_by]
-                    .join(" ").toLowerCase().includes(search);
-            });
-            if (calls.length || (!group.calls.length && matchesGroup && (workflow === "first" || (!status && !callNumber)))) {
-                results.push({ ...group, calls, state, needsFirst });
-            }
-        }
-        return results.sort((a, b) => b.complaintId.length - a.complaintId.length || b.complaintId.localeCompare(a.complaintId));
-    }
-
-    return { labels, complaintId, linkedComplaint, caseUrl, callState, filterGroups };
+    return { labels, complaintId, linkedComplaint, caseUrl, callState };
 })();

@@ -132,7 +132,10 @@ let currentProfile = null;
 
 let allCallSlips = [];
 let complaintGroups = new Map();
-const CALL_SLIP_BATCH_SIZE = 500;
+let callSlipPageGroups = [];
+let callSlipPageTotals = null;
+let callSlipRequest = 0;
+let callSlipSearchTimer;
 const CALL_SLIP_GROUP_PAGE_SIZE = 10;
 let currentCallSlipPage = 1;
 let callSlipsLoading = false;
@@ -598,178 +601,86 @@ interviewCallForm.addEventListener("submit", async event => {
 ===================================================== */
 
 async function loadCallSlips() {
-    if (callSlipsLoading) return;
+    if (!currentProfile || !["oswe_admin", "oswe_staff"].includes(currentProfile.role)) return;
+    clearTimeout(callSlipSearchTimer);
+    const request = ++callSlipRequest;
     callSlipsLoading = true;
     callSlipsComplete = false;
     callSlipsLoadError = null;
-    allCallSlips = [];
-    complaintGroups = new Map();
-    currentCallSlipPage = 1;
     refreshButton.disabled = true;
     renderCallSlips();
-    const records = [];
-    const ids = new Set();
-    let expectedTotal = null;
-    let offset = 0;
     try {
-        const summaries = await loadInterviewSummaries();
-        do {
-            const result = await supabaseClient
-                .from("call_slips")
-                .select("*", { count: "exact" })
-                .order("complaint_id", { ascending: false })
-                .order("call_number", { ascending: true })
-                .order("id", { ascending: true })
-                .range(offset, offset + CALL_SLIP_BATCH_SIZE - 1);
-            if (result.error) throw result.error;
-            if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) ||
-                result.count < 0 || result.data.length > CALL_SLIP_BATCH_SIZE) {
-                throw new Error("Invalid call-slip batch returned.");
-            }
-            if (expectedTotal === null) expectedTotal = result.count;
-            if (result.count !== expectedTotal) throw new Error("Call-slip count changed while loading.");
-            if (!result.data.length && offset < expectedTotal) {
-                throw new Error("Call-slip batch ended before all records were retrieved.");
-            }
-            for (const record of result.data) {
-                if (!record || typeof record !== "object" || Array.isArray(record) ||
-                    !["string", "number"].includes(typeof record.id) || !String(record.id).trim() ||
-                    (typeof record.id === "number" && !Number.isFinite(record.id))) {
-                    throw new Error("Invalid call-slip record returned.");
-                }
-                const id = String(record.id);
-                if (ids.has(id)) throw new Error("Duplicate call-slip record returned.");
-                ids.add(id);
-                records.push(record);
-            }
-            offset += result.data.length;
-        } while (offset < expectedTotal);
-        if (records.length !== expectedTotal || ids.size !== expectedTotal) {
-            throw new Error("Incomplete call-slip dataset returned.");
-        }
-        const groups = buildInterviewGroups(summaries, records);
-        complaintGroups = groups;
-        allCallSlips = records;
-        callSlipsComplete = true;
-    } catch (error) {
-        console.error("Unable to load complete Call Slips:", error);
-        allCallSlips = [];
-        callSlipsComplete = false;
-        callSlipsLoadError = "Unable to load complete Interview Tracking records. Use Refresh to try again.";
-    } finally {
-        callSlipsLoading = false;
-        refreshButton.disabled = false;
-        renderCallSlips();
-    }
-}
-
-
-/* =====================================================
-   SUMMARY
-===================================================== */
-
-function updateSummary(records = []) {
-    if (callSlipsLoading || !callSlipsComplete) {
-        [totalCalls, showCount, rescheduleCount, noShowCount].forEach(function (element) {
-            element.textContent = callSlipsLoading ? "Loading..." : "Unavailable";
+        const { data, error } = await supabaseClient.rpc("get_interview_page", {
+            p_search: searchInput.value, p_status: statusFilter.value, p_call: Number(callNumberFilter.value) || null,
+            p_workflow: interviewWorkflow.value, p_complaint: linkedComplaintId,
+            p_offset: (currentCallSlipPage - 1) * CALL_SLIP_GROUP_PAGE_SIZE,
+            p_limit: CALL_SLIP_GROUP_PAGE_SIZE,
         });
-        return;
+        if (request !== callSlipRequest) return;
+        if (error || !data || !["total","calls","shows","reschedules","noShows"].every(
+            key => Number.isSafeInteger(data[key]) && data[key] >= 0) || !Array.isArray(data.groups)) {
+            throw error ?? new Error("Invalid interview page.");
+        }
+        const pageCount = Math.max(1, Math.ceil(data.total / CALL_SLIP_GROUP_PAGE_SIZE));
+        if (currentCallSlipPage > pageCount) {
+            currentCallSlipPage = pageCount;
+            return void loadCallSlips();
+        }
+        if (data.groups.length !== Math.min(CALL_SLIP_GROUP_PAGE_SIZE,
+            data.total - (currentCallSlipPage - 1) * CALL_SLIP_GROUP_PAGE_SIZE)) throw new Error("Incomplete interview page.");
+        const groups = new Map();
+        const callIds = new Set();
+        const rows = [];
+        for (const group of data.groups) {
+            const id = interviewId(group.complaintId);
+            if (groups.has(id) || !Array.isArray(group.calls) || group.calls.length > 3 ||
+                !Array.isArray(group.visibleIds) || !Object.hasOwn(interviewTracking.labels, group.state)) {
+                throw new Error("Invalid interview group.");
+            }
+            const numbers = new Set();
+            for (const call of group.calls) {
+                const callId = interviewId(call.id);
+                const number = Number(call.call_number);
+                if (callIds.has(callId) || numbers.has(number) || ![1,2,3].includes(number) || interviewId(call.complaint_id) !== id) {
+                    throw new Error("Invalid call association.");
+                }
+                callIds.add(callId);
+                numbers.add(number);
+                rows.push(call);
+            }
+            if (!group.visibleIds.every(id => group.calls.some(call => call.id === id))) throw new Error("Invalid visible call.");
+            groups.set(id, group);
+        }
+        complaintGroups = groups;
+        allCallSlips = rows;
+        callSlipPageGroups = data.groups;
+        callSlipPageTotals = data;
+        callSlipsComplete = true;
+    } catch {
+        if (request !== callSlipRequest) return;
+        allCallSlips = [];
+        complaintGroups = new Map();
+        callSlipsLoadError = "Unable to load Interview Tracking records. Use Refresh to try again.";
+    } finally {
+        if (request === callSlipRequest) {
+            callSlipsLoading = false;
+            refreshButton.disabled = false;
+            renderCallSlips();
+        }
     }
-
-    totalCalls.textContent =
-        records.length;
-
-
-    const shows =
-        records.filter(
-            function (item) {
-
-                return (
-                    item.interview_status ===
-                    "Show"
-                );
-            }
-        ).length;
-
-
-    const reschedules =
-        records.filter(
-            function (item) {
-
-                return (
-                    item.interview_status ===
-                    "Reschedule"
-                );
-            }
-        ).length;
-
-
-    const noShows =
-        records.filter(
-            function (item) {
-
-                return (
-                    item.interview_status ===
-                    "No Show"
-                );
-            }
-        ).length;
-
-
-    showCount.textContent =
-        shows;
-
-
-    rescheduleCount.textContent =
-        reschedules;
-
-
-    noShowCount.textContent =
-        noShows;
 }
 
+function updateSummary() {
+    const placeholder = callSlipsLoading ? "Loading..." : "Unavailable";
+    for (const [element, key] of [[totalCalls,"calls"],[showCount,"shows"],[rescheduleCount,"reschedules"],[noShowCount,"noShows"]]) {
+        element.textContent = callSlipsComplete ? callSlipPageTotals[key] : placeholder;
+    }
+}
 
 function interviewId(value) {
     if (typeof value === "number" && (!Number.isSafeInteger(value) || value <= 0)) throw new Error("Unsafe record ID.");
     if (!["string", "number"].includes(typeof value) || !/^[1-9]\d*$/.test(String(value))) throw new Error("Invalid record ID.");
     return String(value);
-}
-
-async function loadInterviewSummaries() {
-    const rows = [], ids = new Set();
-    let total = null, offset = 0;
-    do {
-        const result = await supabaseClient.rpc("get_interview_complaint_summaries", {}, {count: "exact"})
-            .order("complaint_id", {ascending: false}).range(offset, offset + CALL_SLIP_BATCH_SIZE - 1);
-        if (result.error) throw result.error;
-        if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) || result.count < 0 || result.data.length > CALL_SLIP_BATCH_SIZE) throw new Error("Invalid summary batch.");
-        if (total === null) total = result.count;
-        if (total !== result.count) throw new Error("Summary count changed.");
-        if (!result.data.length && offset < total) throw new Error("Premature empty summary batch.");
-        for (const row of result.data) {
-            if (!row || typeof row.complaint_id !== "string") throw new Error("Invalid summary.");
-            const id = interviewId(row.complaint_id);
-            if (ids.has(id)) throw new Error("Duplicate summary.");
-            if (row.involved_name != null && typeof row.involved_name !== "string") throw new Error("Invalid involved name.");
-            ids.add(id); rows.push({complaintId: id, involvedName: row.involved_name?.trim() || ""});
-        }
-        offset += result.data.length;
-    } while (offset < total);
-    if (rows.length !== total || ids.size !== total) throw new Error("Incomplete summaries.");
-    return rows;
-}
-
-function buildInterviewGroups(summaries, calls) {
-    const groups = new Map(summaries.map(row => [row.complaintId, {complaintId: row.complaintId, involvedName: row.involvedName, calls: []}]));
-    const ids = new Set();
-    for (const call of calls) {
-        const id = interviewId(call.id), group = groups.get(interviewId(call.complaint_id));
-        const number = Number(call.call_number);
-        if (ids.has(id) || !group || ![1, 2, 3].includes(number) || group.calls.some(row => Number(row.call_number) === number)) throw new Error("Invalid call association or duplicate call number.");
-        ids.add(id); group.calls.push(call);
-    }
-    for (const group of groups.values()) group.calls.sort((a,b) => Number(a.call_number) - Number(b.call_number));
-    return groups;
 }
 
 function interviewGroupPerson(group) {
@@ -806,11 +717,10 @@ function renderCallSlips() {
     }
 
     const now = Date.now();
-    const visibleGroups = interviewTracking.filterGroups(complaintGroups.values(), {
-        query: searchInput.value, status: statusFilter.value, callNumber: callNumberFilter.value,
-        workflow: interviewWorkflow.value, linked: linkedComplaintId,
-    }, now);
-    updateSummary(visibleGroups.flatMap(group => group.calls));
+    const visibleGroups = callSlipPageGroups.map(group => ({
+        ...group, calls: group.calls.filter(call => group.visibleIds.includes(call.id)),
+    }));
+    updateSummary();
     callSlipRecords.replaceChildren();
 
     if (!visibleGroups.length) {
@@ -838,20 +748,29 @@ function renderCallSlips() {
         "space-y-5";
 
 
-    const pageCount = Math.max(1, Math.ceil(visibleGroups.length / CALL_SLIP_GROUP_PAGE_SIZE));
+    const pageCount = Math.max(1, Math.ceil(callSlipPageTotals.total / CALL_SLIP_GROUP_PAGE_SIZE));
     currentCallSlipPage = Math.min(Math.max(1, currentCallSlipPage), pageCount);
     const start = (currentCallSlipPage - 1) * CALL_SLIP_GROUP_PAGE_SIZE;
-    for (const entry of visibleGroups.slice(start, start + CALL_SLIP_GROUP_PAGE_SIZE)) {
+    for (const entry of visibleGroups) {
         wrapper.append(createComplaintGroup(entry, now));
     }
     callSlipRecords.append(wrapper);
-    renderCallSlipPagination(visibleGroups.length, pageCount, start);
+    renderCallSlipPagination(callSlipPageTotals.total, pageCount, start);
 }
 
 
 function resetCallSlipPage() {
     currentCallSlipPage = 1;
+    void loadCallSlips();
+}
+
+function queueCallSlipSearch() {
+    clearTimeout(callSlipSearchTimer);
+    ++callSlipRequest;
+    callSlipsComplete = false;
+    callSlipsLoading = true;
     renderCallSlips();
+    callSlipSearchTimer = setTimeout(resetCallSlipPage, 300);
 }
 
 function renderCallSlipPagination(totalGroups, pageCount, start) {
@@ -874,7 +793,7 @@ function renderCallSlipPagination(totalGroups, pageCount, start) {
         button.disabled = direction < 0 ? currentCallSlipPage === 1 : currentCallSlipPage === pageCount;
         button.addEventListener("click", function () {
             currentCallSlipPage += direction;
-            renderCallSlips();
+            void loadCallSlips();
         });
         buttons.appendChild(button);
     });
@@ -1451,6 +1370,7 @@ async function updateInterviewStatus(callSlipId, version, newStatus, control) {
     const previous = record.interview_status;
     const status = newStatus || null;
     callSlipMutations.add(key);
+    let refresh = false;
     if (control) control.disabled = true;
     try {
         const result = await saveRecordVersion("update_call_slip_record", callSlipId, version,
@@ -1463,6 +1383,7 @@ async function updateInterviewStatus(callSlipId, version, newStatus, control) {
                 retry: { label: "Apply my selection", run: () => void updateInterviewStatus(callSlipId, result.record.record_version, newStatus) },
             });
         } else {
+            refresh = result.outcome === "updated";
             recordWriteFeedback(result.outcome === "unchanged" ? "The call slip already has this status." : "Interview status updated.", { tone: result.outcome === "unchanged" ? "info" : "success" });
         }
     } catch (_) {
@@ -1471,7 +1392,8 @@ async function updateInterviewStatus(callSlipId, version, newStatus, control) {
     } finally {
         callSlipMutations.delete(key);
         if (control) control.disabled = false;
-        renderCallSlips();
+        if (refresh) void loadCallSlips();
+        else renderCallSlips();
     }
 }
 
@@ -1602,8 +1524,10 @@ async function saveReschedule(event) {
         callSlipMutations.delete(key);
         controls.forEach((field, i) => { field.disabled = states[i]; });
         if (save) { save.textContent = label; if (rescheduleNeedsReview) save.disabled = true; }
-        if (confirmed && selectedCallSlipId === id) closeReschedule();
-        if (callSlipsComplete) renderCallSlips();
+        if (confirmed) {
+            if (selectedCallSlipId === id) closeReschedule();
+            void loadCallSlips();
+        } else if (callSlipsComplete) renderCallSlips();
     }
 }
 
@@ -1728,7 +1652,7 @@ function formatTime(
 
 searchInput.addEventListener(
     "input",
-    resetCallSlipPage
+    queueCallSlipSearch
 );
 
 

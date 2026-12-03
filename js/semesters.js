@@ -46,8 +46,9 @@ const semesters = (() => {
         return selected;
     }
 
-    function applicableMonths(term, records) {
+    function applicableMonths(term, records, additionalMonths = []) {
         const keys = new Set(records.map(row => month(row.date_time)).filter(Boolean));
+        for (const value of additionalMonths) if (month(value + "-01") === value) keys.add(value);
         const start = month(term.start_date);
         const end = month(term.end_date);
         if (start && end) {
@@ -60,8 +61,8 @@ const semesters = (() => {
         return [...keys].sort();
     }
 
-    function populateMonths(picker, term, records, preferred) {
-        const keys = applicableMonths(term, records);
+    function populateMonths(picker, term, records, preferred, additionalMonths) {
+        const keys = applicableMonths(term, records, additionalMonths);
         picker.replaceChildren(new Option("Entire semester", "all"),
             ...keys.map(key => new Option(monthLabel.format(new Date(key + "-15T00:00:00Z")), key)));
         const current = month(new Date());

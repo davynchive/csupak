@@ -154,11 +154,9 @@ let semesterCalendar = [];
 const semesterPicker = document.getElementById("reportSemester");
 const semesterBanner = document.getElementById("semesterBanner");
 
-let allViolations = [];
-
-let monthlyViolations = [];
-
-const VIOLATION_BATCH_SIZE = 500;
+let dashboardPeriodData = null;
+let dashboardRequest = 0;
+let dashboardCounts = { types: new Map(), colleges: new Map() };
 let violationsComplete = false;
 let violationsLoadError = null;
 let violationsErrorMessage = null;
@@ -462,114 +460,73 @@ async function refreshDashboardSemester(preferredPeriod) {
    → College
 ===================================================== */
 
-async function loadViolations(preferredPeriod) {
+async function loadViolations(preferredPeriod, includeMonths = true) {
+    const token = ++dashboardRequest;
+    const term = selectedSemester;
     dashboardLoading = true;
     violationsComplete = false;
     violationsLoadError = null;
-    allViolations = [];
-    monthlyViolations = [];
-    if (generateReportButton) generateReportButton.disabled = true;
+    dashboardPeriodData = null;
     if (violationsErrorMessage) violationsErrorMessage.hidden = true;
     renderDashboard();
 
-    if (!selectedSemester) {
+    if (!term) {
         dashboardLoading = false;
         violationsLoadError = "No semesters are configured.";
         renderDashboard();
         return;
     }
 
-    // Publish only after every batch succeeds; never render a partial report.
-    const retrievedViolations = [];
-    const ids = new Set();
-    let expectedTotal = null;
-    let offset = 0;
     try {
-        do {
-            const result = await supabaseClient
-                .from("violations")
-            .select(
-                `
-                id,
-                violation_type,
-                location,
-                caught_apprehended_by,
-                date_time,
-                remarks,
-                status,
-                created_at,
-                semester_id,
-                students (
-                    student_id,
-                    student_name,
-                    course_id,
-                    year_level,
-                    courses (
-                        id,
-                        course_code,
-                        course_name,
-                        colleges (
-                            id,
-                            college_code,
-                            college_name
-                        )
-                    )
-                )
-                `, { count: "exact" }
-            )
-                .eq("semester_id", selectedSemester.id)
-                .order("date_time", { ascending: false })
-                .order("id", { ascending: false })
-                .range(offset, offset + VIOLATION_BATCH_SIZE - 1);
-
-            if (result.error) throw result.error;
-            if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) ||
-                result.count < 0 || result.data.length > VIOLATION_BATCH_SIZE) {
-                throw new Error("Invalid violation batch returned.");
-            }
-            if (expectedTotal === null) expectedTotal = result.count;
-            if (result.count !== expectedTotal) throw new Error("Violation count changed while loading.");
-            if (!result.data.length && offset < expectedTotal) throw new Error("Premature empty violation batch.");
-            for (const record of result.data) {
-                if (!record || typeof record !== "object" || Array.isArray(record) ||
-                    !["string", "number"].includes(typeof record.id) || !String(record.id).trim() ||
-                    (typeof record.id === "number" && !Number.isFinite(record.id))) {
-                    throw new Error("Invalid violation record returned.");
-                }
-                const id = String(record.id);
-                if (ids.has(id)) throw new Error("Duplicate violation ID returned.");
-                ids.add(id);
-                retrievedViolations.push(record);
-            }
-            offset += result.data.length;
-        } while (offset < expectedTotal);
-        if (retrievedViolations.length !== expectedTotal || ids.size !== expectedTotal) {
-            throw new Error("Incomplete violation dataset returned.");
+        if (includeMonths) semesters.populateMonths(reportMonth, term, [], preferredPeriod);
+        const period = reportMonth.value;
+        const { data, error } = await supabaseClient.rpc("get_dashboard_period", {
+            p_semester: term.id,
+            p_month: period === "all" ? null : period + "-01",
+            p_include_months: includeMonths,
+        });
+        if (token !== dashboardRequest) return;
+        if (error || !Number.isSafeInteger(data?.total) || data.total < 0 ||
+            !Array.isArray(data.counts) || !Array.isArray(data.recent) || data.recent.length > 5 ||
+            (includeMonths && !Array.isArray(data.months))) throw error ?? new Error("Invalid dashboard result.");
+        dashboardCounts = prepareDashboardCounts(data);
+        if (includeMonths) {
+            semesters.populateMonths(reportMonth, term, [], preferredPeriod, data.months);
+            if (reportMonth.value !== period) return loadViolations(reportMonth.value, false);
         }
-        for (const violation of retrievedViolations) {
-            validateReportRecord(violation);
-            if (!semesters.month(violation.date_time)) {
-                throw new Error("Report data contains a missing or invalid violation date.");
-            }
-        }
-        semesters.populateMonths(reportMonth, selectedSemester, retrievedViolations, preferredPeriod);
-        allViolations = retrievedViolations;
+        dashboardPeriodData = data;
         violationsComplete = true;
         dashboardLoading = false;
-        if (generateReportButton) generateReportButton.disabled = !canGenerateReport();
         renderDashboard();
-    } catch (error) {
+    } catch {
+        if (token !== dashboardRequest) return;
         dashboardLoading = false;
-        console.error("Dashboard violation/report loading failed.");
-        violationsComplete = false;
-        violationsLoadError = "Unable to load complete violation data. Dashboard totals and reports are unavailable. Reload the page to try again.";
-        allViolations = [];
-        monthlyViolations = [];
-        if (generateReportButton) generateReportButton.disabled = true;
+        violationsLoadError = "Unable to load complete violation totals. Select a reporting period or reload to try again.";
         renderDashboard();
     }
 }
 
+function prepareDashboardCounts(data) {
+    const types = new Map();
+    const colleges = new Map();
+    let total = 0;
+    for (const row of data.counts) {
+        if (!Number.isSafeInteger(row.amount) || row.amount < 1 || typeof row.violation_type !== "string") {
+            throw new Error("Invalid dashboard count.");
+        }
+        const key = row.college_id;
+        if (!colleges.has(key)) colleges.set(key, {
+            code: row.college_code || "UNMAPPED", name: row.college_name || "Unmapped College", total: 0, types: new Map(),
+        });
+        const college = colleges.get(key);
+        college.total += row.amount;
+        college.types.set(row.violation_type, (college.types.get(row.violation_type) || 0) + row.amount);
+        types.set(row.violation_type, (types.get(row.violation_type) || 0) + row.amount);
+        total += row.amount;
+    }
+    if (total !== data.total || data.recent.length !== Math.min(total, 5)) throw new Error("Dashboard count mismatch.");
+    return { types, colleges };
+}
 
 /* =====================================================
    RENDER DASHBOARD
@@ -578,7 +535,7 @@ async function loadViolations(preferredPeriod) {
 function renderDashboard() {
     if (!violationsComplete) {
         if (totalViolations) totalViolations.textContent = dashboardLoading ? "Loading..." : "Unavailable";
-        if (reportMonth) reportMonth.disabled = true;
+        if (reportMonth) reportMonth.disabled = !reportMonth.options.length;
         if (generateReportButton) generateReportButton.disabled = true;
         if (reportMonthTitle) reportMonthTitle.textContent = dashboardLoading ? "Loading report..." : "Report unavailable";
         if (violationTypeCards) {
@@ -602,10 +559,9 @@ function renderDashboard() {
     }
 
 
-    if (reportMonth) reportMonth.disabled = false;
+    reportMonth.disabled = false;
+    generateReportButton.disabled = !canGenerateReport();
     updateMonthTitle();
-
-    filterByMonth();
 
     renderViolationTypes();
 
@@ -648,62 +604,6 @@ function updateMonthTitle() {
    FILTER BY MONTH
 ===================================================== */
 
-function validateReportRecord(violation) {
-    const optionalText = value => value == null || typeof value === "string";
-    if (!optionalText(violation.violation_type)) throw new Error("Invalid violation type.");
-    let relationship = violation.students;
-    for (const next of ["courses", "colleges"]) {
-        if (relationship == null) return;
-        if (typeof relationship !== "object" || Array.isArray(relationship)) {
-            throw new Error("Invalid college relationship.");
-        }
-        relationship = relationship[next];
-    }
-    if (relationship == null) return;
-    if (typeof relationship !== "object" || Array.isArray(relationship) ||
-        !["string", "number"].includes(typeof relationship.id) || !String(relationship.id).trim() ||
-        (typeof relationship.id === "number" && !Number.isFinite(relationship.id)) ||
-        !optionalText(relationship.college_code) || !optionalText(relationship.college_name)) {
-        throw new Error("Invalid college data.");
-    }
-}
-
-function filterByMonth() {
-    if (!Array.from(reportMonth.options).some(option => option.value === reportMonth.value)) {
-        throw new Error("Invalid report period.");
-    }
-    monthlyViolations = semesters.forPeriod(allViolations, reportMonth.value);
-}
-
-
-/* =====================================================
-   VIOLATION TYPES
-===================================================== */
-
-function buildViolationTypeCounts(
-    violations
-) {
-
-    const counts = new Map();
-
-
-    violations.forEach(
-        function (violation) {
-
-            const type =
-                violation.violation_type ||
-                "Unspecified";
-
-
-            counts.set(type, (counts.get(type) || 0) + 1);
-        }
-    );
-
-
-    return counts;
-}
-
-
 /* =====================================================
    RENDER VIOLATION TYPES
 ===================================================== */
@@ -720,7 +620,7 @@ function renderViolationTypes() {
 
 
     totalViolations.textContent =
-        monthlyViolations.length;
+        dashboardPeriodData.total;
 
 
     const oldCards =
@@ -739,9 +639,7 @@ function renderViolationTypes() {
 
 
     const counts =
-        buildViolationTypeCounts(
-            monthlyViolations
-        );
+        dashboardCounts.types;
 
 
     Array.from(counts.keys())
@@ -837,96 +735,12 @@ function getViolationCourse(
    GET COLLEGE
 ===================================================== */
 
-function getViolationCollege(
-    violation
-) {
-
-    const course =
-        getViolationCourse(
-            violation
-        );
-
-
-    if (
-        !course ||
-        !course.colleges
-    ) {
-
-        return null;
-    }
-
-
-    return course.colleges;
-}
-
-
-/* =====================================================
-   COLLEGE SUMMARY
-
-   Includes:
-   - total per college
-   - violation types per college
-===================================================== */
-
 function sortedCollegeKeys(colleges) {
     return Array.from(colleges.keys()).sort((a, b) => {
         const left = String(colleges.get(a).code), right = String(colleges.get(b).code);
         return left < right ? -1 : left > right ? 1 : 0;
     });
 }
-
-function buildCollegeData(
-    violations
-) {
-
-    const colleges = new Map();
-
-
-    violations.forEach(
-        function (violation) {
-
-            const college =
-                getViolationCollege(
-                    violation
-                );
-
-
-            let name =
-                "Unmapped College";
-
-
-            let code =
-                "UNMAPPED";
-
-
-            if (college) {
-
-                name =
-                    college.college_name ||
-                    "Unmapped College";
-
-
-                code =
-                    college.college_code ||
-                    "UNMAPPED";
-            }
-
-
-            const key = college && college.id != null ? String(college.id) : null;
-            if (!colleges.has(key)) {
-                colleges.set(key, { code, name, total: 0, types: new Map() });
-            }
-            const data = colleges.get(key);
-            data.total++;
-            const type = violation.violation_type || "Unspecified";
-            data.types.set(type, (data.types.get(type) || 0) + 1);
-        }
-    );
-
-
-    return colleges;
-}
-
 
 /* =====================================================
    RENDER COLLEGE CARDS
@@ -945,9 +759,7 @@ function renderCollegeCards() {
 
 
     const colleges =
-        buildCollegeData(
-            monthlyViolations
-        );
+        dashboardCounts.colleges;
 
 
     const codes =
@@ -1237,10 +1049,7 @@ function renderRecentRecords() {
 
 
     const records =
-        monthlyViolations.slice(
-            0,
-            5
-        );
+        dashboardPeriodData.recent;
 
 
     if (
@@ -1720,7 +1529,7 @@ function generateReport() {
     */
 
     const total =
-        monthlyViolations.length;
+        dashboardPeriodData.total;
 
 
     /*
@@ -1728,9 +1537,7 @@ function generateReport() {
     */
 
     const typeCounts =
-        buildViolationTypeCounts(
-            monthlyViolations
-        );
+        dashboardCounts.types;
 
 
     /*
@@ -1741,9 +1548,7 @@ function generateReport() {
     */
 
     const collegeData =
-        buildCollegeData(
-            monthlyViolations
-        );
+        dashboardCounts.colleges;
 
 
     const typeRows =
@@ -2088,10 +1893,7 @@ if (reportMonth) {
 
     reportMonth.addEventListener(
         "change",
-        function () {
-
-            renderDashboard();
-        }
+        () => { hideCollegeModal(); void loadViolations(reportMonth.value, false); }
     );
 }
 
@@ -2170,8 +1972,7 @@ async function initializeDashboard() {
         dashboardLoading = false;
         showPageStatus(safeNetworkMessage(error));
         violationsComplete = false;
-        allViolations = [];
-        monthlyViolations = [];
+        dashboardPeriodData = null;
         violationsLoadError = "Dashboard and reports are unavailable. Account or semester information could not be loaded. Reload the page to try again.";
         renderDashboard();
     }
