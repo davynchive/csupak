@@ -114,7 +114,7 @@ function mountSubmissionReceipts(form, kind, session, { resume, cancel, acknowle
 
 function confirmSubmissionCancellation(kind, onConfirm) {
     const dialog = document.createElement("dialog");
-    dialog.className = "submission-cancel-dialog";
+    dialog.className = "dialog-compact submission-cancel-dialog";
     const title = document.createElement("h2");
     title.id = "cancel-submission-title";
     title.textContent = `Cancel this ${kind} submission?`;

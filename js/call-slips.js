@@ -222,7 +222,7 @@ function renderCallHistory(records) {
             if (previous === next || (before === "Not provided" && after === "Not provided")) continue;
             const detail = document.createElement("p");
             detail.className = "mt-2 whitespace-pre-wrap text-sm text-gray-700";
-            detail.textContent = label + ": " + (isInitial ? after : before + " ? " + after);
+            detail.textContent = label + ": " + (isInitial ? after : before + " to " + after);
             entry.appendChild(detail);
         }
         entry.appendChild(actor);
@@ -867,7 +867,7 @@ function createComplaintGroup({ complaintId, calls, state, needsFirst }, now) {
 
     const person = interviewGroupPerson(complaintGroups.get(complaintId));
     student.textContent = (person.name || "Student/person not specified") +
-        (person.courseYear ? " ? " + person.courseYear : "");
+        (person.courseYear ? " · " + person.courseYear : "");
 
 
     left.appendChild(

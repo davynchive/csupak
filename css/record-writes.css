@@ -32,7 +32,6 @@
 .submission-receipts button, .submission-cancel-dialog button { margin: .4rem .5rem 0 0; }
 .submission-cancel-dialog {
     margin: auto;
-    width: min(27rem, calc(100% - 2rem));
     background: #fff;
     color: #17241c;
     box-shadow: 0 8px 24px #0004;

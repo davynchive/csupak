@@ -138,7 +138,7 @@
         </div>
     </main>
 
-    <dialog id="myAccountDialog" aria-labelledby="myAccountTitle" class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
+    <dialog id="myAccountDialog" aria-labelledby="myAccountTitle" class="dialog-form m-auto overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
         <div class="mb-5 flex items-center justify-between gap-4">
             <h3 id="myAccountTitle" class="text-lg font-bold text-[#006B21]">My Account</h3>
             <button id="closeMyAccount" type="button" aria-label="Close My Account" class="rounded-lg p-2 text-gray-500 hover:bg-gray-50 hover:text-gray-900">
@@ -151,7 +151,7 @@
                 <div>
                     <label for="accountFullName" class="mb-2 block text-sm font-semibold">Full name</label>
                     <input id="accountFullName" type="text" autocomplete="name" aria-describedby="accountNameHint" required autofocus class="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm focus-visible:outline-2 focus-visible:outline-[#006B21]">
-                    <p id="accountNameHint" class="mt-1 text-sm text-gray-500">Enter 2–100 characters.</p>
+                    <p id="accountNameHint" class="mt-1 text-sm text-gray-500">Enter 2 to 100 characters.</p>
                 </div>
                 <div>
                     <label for="accountEmail" class="mb-2 block text-sm font-semibold">Email address</label>
@@ -173,7 +173,7 @@
         </form>
     </dialog>
 
-    <dialog id="securityDialog" aria-labelledby="securityTitle" class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
+    <dialog id="securityDialog" aria-labelledby="securityTitle" class="dialog-detail m-auto overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
         <div class="mb-5 flex items-center justify-between gap-4">
             <h3 id="securityTitle" class="text-lg font-bold text-[#006B21]">Password &amp; Security</h3>
             <button id="closeSecurity" type="button" aria-label="Close Password &amp; Security" class="rounded-lg p-2 text-gray-500 hover:bg-gray-50 hover:text-gray-900">
@@ -241,7 +241,7 @@
         </div>
     </dialog>
 
-    <dialog id="userManagementDialog" aria-labelledby="userManagementTitle" class="user-management-dialog m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-5xl overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
+    <dialog id="userManagementDialog" aria-labelledby="userManagementTitle" class="dialog-management user-management-dialog m-auto overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
         <div class="mb-5 flex items-center justify-between gap-4">
             <h3 id="userManagementTitle" tabindex="-1" class="text-xl font-bold text-[#006B21]">Manage Users</h3>
             <button id="closeUserManagement" type="button" class="um-button">Close</button>
@@ -272,12 +272,23 @@
                     <button id="userRosterNext" type="button" class="um-button">Next</button>
                 </div>
             </div>
+            <details id="unfinishedRequests" class="um-interrupted" hidden>
+                <summary class="text-sm font-semibold">Unfinished Account Requests <span id="unfinishedRequestsCount" class="um-muted"></span></summary>
+                <p id="interruptedRequestsStatus" class="um-status" role="status" aria-atomic="true"></p>
+                <p id="pendingReviewStatus" class="um-status" role="status" aria-atomic="true"></p>
+                <ul id="interruptedRequestsList" class="um-list" aria-label="Unfinished account requests"></ul>
+                <div class="um-page-controls">
+                    <button id="interruptedPrevious" type="button" class="um-button" hidden>Previous</button>
+                    <button id="interruptedNext" type="button" class="um-button" hidden>Next</button>
+                    <button id="interruptedRetry" type="button" class="um-button" hidden>Retry</button>
+                </div>
+            </details>
         </section>
         <section id="addUserPanel" aria-label="Add user" hidden>
             <p class="um-muted">The recipient verifies their email and sets their own password. An administrator activates the account after setup is complete.</p>
             <form id="addUserForm" class="um-form">
-                <div class="um-filters um-add-fields">
-                    <label>Full name <input name="fullName" autocomplete="off" required aria-describedby="addUserNameHint"><span id="addUserNameHint" class="um-muted">2?100 characters</span></label>
+                <div class="um-add-fields">
+                    <label>Full name <input name="fullName" autocomplete="off" required aria-describedby="addUserNameHint"><span id="addUserNameHint" class="um-muted">2 to 100 characters</span></label>
                     <label>Email address <input name="email" type="email" maxlength="254" autocomplete="off" required></label>
                     <label>Initial role <select name="role" required>
                         <option value="">Choose a role</option>
@@ -286,26 +297,25 @@
                     </select></label>
                 </div>
                 <p id="addUserStatus" class="um-status" role="status" aria-atomic="true"></p>
-                <div class="um-actions">
+                <div class="um-actions um-add-actions">
                     <button id="createUserButton" type="submit" class="um-button um-primary">Create user and request setup email</button>
                     <button id="resetAddUser" type="button" class="um-button" hidden>New user form</button>
                     <button id="viewUsersAfterAdd" type="button" class="um-button" hidden>Open Manage Users</button>
                 </div>
             </form>
-            <div class="um-interrupted">
-                <h4 class="text-sm font-semibold">Interrupted account requests</h4>
-                <p id="interruptedRequestsStatus" class="um-status" role="status" aria-atomic="true"></p>
-                <ul id="interruptedRequestsList" class="um-list" aria-label="Interrupted requests"></ul>
-                <div class="um-page-controls">
-                    <button id="interruptedPrevious" type="button" class="um-button" hidden>Previous</button>
-                    <button id="interruptedNext" type="button" class="um-button" hidden>Next</button>
-                    <button id="interruptedRetry" type="button" class="um-button" hidden>Retry</button>
-                </div>
-            </div>
         </section>
     </dialog>
 
-    <dialog id="userActionDialog" aria-labelledby="userActionTitle" aria-describedby="userActionDescription" class="user-management-dialog m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
+    <dialog id="cancelProvisioningDialog" aria-labelledby="cancelProvisioningTitle" aria-describedby="cancelProvisioningDescription" class="dialog-compact user-management-dialog rounded-2xl border p-5 shadow-xl">
+        <h3 id="cancelProvisioningTitle" class="text-lg font-bold">Cancel this account request?</h3>
+        <p id="cancelProvisioningDescription" class="um-muted">The email reservation will be released if account creation has not started. This will preserve the request history.</p>
+        <div class="um-actions">
+            <button id="keepProvisioningRequest" type="button" class="um-button" autofocus>Keep request</button>
+            <button id="confirmCancelProvisioning" type="button" class="um-button um-primary">Cancel request</button>
+        </div>
+    </dialog>
+
+    <dialog id="userActionDialog" aria-labelledby="userActionTitle" aria-describedby="userActionDescription" class="dialog-compact user-management-dialog m-auto overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/40 sm:p-6">
         <h3 id="userActionTitle" tabindex="-1" class="text-lg font-bold text-[#006B21]">Account actions</h3>
         <p id="userActionTarget" class="um-muted um-target"></p>
         <form id="userActionForm" class="um-form">
@@ -321,7 +331,7 @@
         </form>
     </dialog>
 
-    <dialog id="semesterManagementDialog" aria-labelledby="semesterManagementTitle" class="user-management-dialog m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-5xl overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop:bg-black/40 sm:p-6">
+    <dialog id="semesterManagementDialog" aria-labelledby="semesterManagementTitle" class="dialog-management user-management-dialog m-auto overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop:bg-black/40 sm:p-6">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h3 id="semesterManagementTitle" class="text-lg font-bold">Semester Management</h3>
             <button id="closeSemesters" type="button" class="um-button">Close</button>
@@ -355,7 +365,7 @@
         </form>
     </dialog>
 
-    <dialog id="semesterDetails" aria-labelledby="semesterDetailsTitle" class="user-management-dialog m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop:bg-black/40 sm:p-6">
+    <dialog id="semesterDetails" aria-labelledby="semesterDetailsTitle" class="dialog-detail user-management-dialog m-auto overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop:bg-black/40 sm:p-6">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h3 id="semesterDetailsTitle" class="text-lg font-bold">Semester Details</h3>
             <button id="closeSemesterDetails" type="button" class="um-button" autofocus>Close</button>
@@ -372,7 +382,7 @@
         </div>
     </dialog>
 
-    <dialog id="semesterConfirmation" aria-labelledby="semesterConfirmationTitle" aria-describedby="semesterConfirmationDescription" class="user-management-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border p-5 shadow-xl backdrop:bg-black/40">
+    <dialog id="semesterConfirmation" aria-labelledby="semesterConfirmationTitle" aria-describedby="semesterConfirmationDescription" class="dialog-compact user-management-dialog m-auto rounded-2xl border p-5 shadow-xl backdrop:bg-black/40">
         <h3 id="semesterConfirmationTitle" class="text-lg font-bold"></h3>
         <p id="semesterConfirmationDescription" class="um-muted"></p>
         <p id="semesterConfirmationStatus" class="um-status" role="status"></p>

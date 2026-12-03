@@ -1,6 +1,6 @@
-import { accountAccessParams, applyAccountAccess } from "./account-access.ts";
+import { accountAccessParams, applyAccountAccess, isOperationUuid } from "./account-access.ts";
 import { interruptedParams, isInterruptedPage, isRecord, isRosterPage, listParams, uuidPattern } from "./list-users.ts";
-import { provisionAccount, ProvisioningError, provisioningRequest } from "./provisioning.ts";
+import { provisionAccount, ProvisioningError, provisioningRequest, rpcData } from "./provisioning.ts";
 import { passwordRecoveryParams, requestPasswordReset } from "./password-recovery.ts";
 
 type Environment = {
@@ -21,7 +21,12 @@ const testProject = "https://amgybdiyqqnhrfmsnsit.supabase.co";
 const productionProject = "https://muantngdsqojekqvrzpt.supabase.co";
 const liveServerOrigins = new Set(["http://localhost:5500", "http://127.0.0.1:5500"]);
 type CallerRpc = "get_my_role" | "admin_list_users" | "admin_list_users_with_onboarding" | "admin_list_my_interrupted_provisioning" | "admin_change_account_access" | "admin_update_user_name" |
-    "admin_reserve_account_provisioning" | "admin_claim_provisioning_step" | "admin_claim_password_recovery";
+    "admin_reserve_account_provisioning" | "admin_claim_provisioning_step" | "admin_claim_password_recovery" |
+    "admin_list_pending_provisioning" | "admin_review_pending_provisioning";
+
+const provisioningIntents = ["verify", "recover", "cancel"];
+const provisioningOutcomes = ["unavailable", "cancelled", "auth_conflict", "auth_matched",
+    "auth_not_found", "cancellation_blocked", "recovery_busy"];
 
 function readConfig(env: Environment) {
     const url = new URL(env.supabaseUrl ?? "");
@@ -117,7 +122,12 @@ export function createHandler(env: Environment, fetcher: typeof fetch = fetch) {
         if (!isRecord(body)) return failure(headers, 400, "invalid_action");
         const { action } = body;
         const rosterParams = action === "list_users" ? listParams(body) : null;
-        const interrupted = action === "list_interrupted_provisioning" ? interruptedParams(body) : null;
+        const pending = action === "list_pending_provisioning";
+        const interrupted = pending || action === "list_interrupted_provisioning" ? interruptedParams(body) : null;
+        const reviewAction = action === "review_provisioning";
+        const review = reviewAction && Object.keys(body).length === 3 && isOperationUuid(body.operationId) &&
+            typeof body.intent === "string" && provisioningIntents.includes(body.intent)
+            ? { operationId: body.operationId.toLowerCase(), intent: body.intent } : null;
         const accessAction = action === "change_role" || action === "set_status" || action === "update_name";
         const accessParams = accessAction
             ? accountAccessParams(body, action) : null;
@@ -127,8 +137,9 @@ export function createHandler(env: Environment, fetcher: typeof fetch = fetch) {
         const recoveryParams = recoveryAction ? passwordRecoveryParams(body) : null;
         if (action === "check_access") {
             if (Object.keys(body).length !== 1) return failure(headers, 400, "invalid_action");
-        } else if (!rosterParams && !interrupted && !accessParams && !provisioningParams && !recoveryParams) {
-            const knownAction = action === "list_users" || action === "list_interrupted_provisioning" || accessAction || provisioningAction || recoveryAction;
+        } else if (!rosterParams && !interrupted && !review && !accessParams && !provisioningParams && !recoveryParams) {
+            const knownAction = action === "list_users" || action === "list_interrupted_provisioning" || pending ||
+                reviewAction || accessAction || provisioningAction || recoveryAction;
             return failure(headers, 400, knownAction ? "invalid_parameters" : "invalid_action");
         }
 
@@ -152,6 +163,23 @@ export function createHandler(env: Environment, fetcher: typeof fetch = fetch) {
 
             const callbackOrigin = origin && config.callbacks.has(origin) ? origin : null;
             const setupRedirect = callbackOrigin ? `${callbackOrigin}/pages/account-setup.html` : env.setupRedirect;
+            if (review) {
+                const result = await rpcData(await caller.rpc("admin_review_pending_provisioning", {
+                    p_operation_id: review.operationId, p_action: review.intent,
+                }));
+                if (!isRecord(result) || result.operationId !== review.operationId) return failure(headers, 503, "service_unavailable");
+                if (review.intent === "recover" && result.outcome === "recovery_ready") {
+                    const request = provisioningRequest({ action: "create_user", operationId: review.operationId,
+                        email: result.email, fullName: result.fullName, role: result.role });
+                    if (!request) return failure(headers, 503, "service_unavailable");
+                    const data = await provisionAccount(request, caller, config.baseUrl, config.key, env.secretKeys, setupRedirect, fetcher);
+                    return json(headers, 200, { success: true, data });
+                }
+                if (typeof result.outcome !== "string" || !provisioningOutcomes.includes(result.outcome)) {
+                    return failure(headers, 503, "service_unavailable");
+                }
+                return json(headers, 200, { success: true, data: { operationId: review.operationId, outcome: result.outcome } });
+            }
             if (recoveryParams) {
                 const resetRedirect = callbackOrigin ? `${callbackOrigin}/pages/reset-password.html` : env.resetRedirect;
                 const data = await requestPasswordReset(recoveryParams, caller, config.baseUrl, config.key,
@@ -179,7 +207,7 @@ export function createHandler(env: Environment, fetcher: typeof fetch = fetch) {
             const includeOnboarding = body.includeOnboarding === true;
             const roster = rosterParams
                 ? await caller.rpc(includeOnboarding ? "admin_list_users_with_onboarding" : "admin_list_users", rosterParams)
-                : await caller.rpc("admin_list_my_interrupted_provisioning", interrupted!);
+                : await caller.rpc(pending ? "admin_list_pending_provisioning" : "admin_list_my_interrupted_provisioning", interrupted!);
             if (!roster.ok) {
                 if (roster.status === 403 && (await roster.json())?.code === "42501") {
                     return failure(headers, 403, "access_denied");
@@ -187,7 +215,7 @@ export function createHandler(env: Environment, fetcher: typeof fetch = fetch) {
                 return failure(headers, 503, "service_unavailable");
             }
             const page: unknown = await roster.json();
-            if (rosterParams ? !isRosterPage(page, rosterParams, includeOnboarding) : !isInterruptedPage(page, interrupted!)) {
+            if (rosterParams ? !isRosterPage(page, rosterParams, includeOnboarding) : !isInterruptedPage(page, interrupted!, pending)) {
                 return failure(headers, 503, "service_unavailable");
             }
             return json(headers, 200, { success: true, data: page });

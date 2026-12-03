@@ -25,6 +25,10 @@ Apply `202612040004_paginate_operational_views.sql` before releasing the fronten
 
 Keep the previous frontend available while verifying role access, report totals, and navigation across pages. The migration retains the legacy reads, so frontend rollback can leave the new functions and indexes in place. See [performance verification](OPERATIONAL_PAGINATION.md) for the TEST benchmark and signed-in checklist.
 
+## Phase 7 account provisioning recovery
+
+After the existing account provisioning, onboarding, roster, and email reuse migrations, apply `202612040005_provisioning_recovery.sql`. Deploy the updated `admin-user-management` Edge Function with JWT verification enabled before releasing the Phase 7 frontend. Verify the administrator handoff, cancellation, and signup protection against TEST first. Rollback should preserve the private ledger and append-only audit, including cancelled operation IDs and released email reservations. Keep the Phase 7 controls available to finish delegated requests if the rest of the frontend is rolled back. See the [account provisioning review guide](ADMIN_USER_MANAGEMENT_EDGE.md#phase-7-provisioning-review).
+
 On 2026-12-02, both migrations were applied in CSUPAK-TEST. Hosted requests with disposable accounts verified Security Office violation intake, OSWE call-slip creation and updates, denial of direct writes, and denial for unauthorized callers. Two parallel updates to each type of record returned one confirmed write and one conflict. The call-slip retry used the newly reviewed version. The original case associations and audit attribution were verified, and the disposable accounts, students, and complaints were removed.
 
 The maintainer reported that Phase 1 appeared to work during manual verification. Individual browser checklist results were not reported. Automated verification covered four focused JavaScript tests, including preservation of the reschedule draft during conflict review. An isolated Chrome check covered top-center toast stacking, light and dark palettes, timed and manual dismissal, persistent conflict review, and reduced motion. The production cutover remains a separate release.

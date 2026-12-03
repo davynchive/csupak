@@ -60,8 +60,26 @@
 .app-page :where(.semester-table-scroll, .overflow-x-auto) { max-inline-size: 100%; overscroll-behavior-inline: contain; }
 .app-semester-select { max-inline-size: 100%; }
 
-.app-page dialog { max-inline-size: calc(100% - 1.5rem); max-block-size: calc(100dvh - 1.5rem); }
-.app-overlay > :first-child { max-block-size: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
+.dialog-compact { --dialog-width: 440px; }
+.dialog-form { --dialog-width: 560px; }
+.dialog-detail { --dialog-width: 760px; }
+.dialog-wide { --dialog-width: 880px; }
+.dialog-management { --dialog-width: 1100px; }
+.app-page dialog {
+    inline-size: min(var(--dialog-width, 560px), calc(100% - 2rem));
+    max-inline-size: var(--dialog-width, 560px);
+    max-block-size: min(90dvh, calc(100dvh - 2rem));
+    margin: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.app-overlay > :first-child {
+    inline-size: min(100%, var(--dialog-width, 560px));
+    max-inline-size: 100%;
+    max-block-size: min(90dvh, calc(100dvh - 2rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
 
 @media (max-width: 767px) {
     .app-shell > aside { position: static; inline-size: auto; block-size: auto; }

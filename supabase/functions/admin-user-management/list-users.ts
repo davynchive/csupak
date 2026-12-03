@@ -77,12 +77,14 @@ export function interruptedParams(body: Record<string, unknown>): Pick<ListParam
     return { p_cursor: cursor, p_limit: limit };
 }
 
-export function isInterruptedPage(value: unknown, params: Pick<ListParams, "p_cursor" | "p_limit">) {
+export function isInterruptedPage(value: unknown, params: Pick<ListParams, "p_cursor" | "p_limit">, pending = false) {
     const limit = params.p_limit ?? 20;
-    if (!isRecord(value) || Object.keys(value).length !== 2 || !Array.isArray(value.requests) || value.requests.length > limit) return false;
+    if (!isRecord(value) || Object.keys(value).length !== (pending ? 3 : 2) || !Array.isArray(value.requests) || value.requests.length > limit ||
+        (pending && (typeof value.total !== "number" || !Number.isSafeInteger(value.total) || value.total < value.requests.length))) return false;
     let lastId = params.p_cursor?.toLowerCase() ?? "";
     for (const request of value.requests) {
-        if (!isRecord(request) || Object.keys(request).length !== 4 || !isUuid(request.operationId) ||
+        if (!isRecord(request) || Object.keys(request).length !== (pending ? 5 : 4) || !isUuid(request.operationId) ||
+            (pending && typeof request.canCancel !== "boolean") ||
             typeof request.fullName !== "string" || typeof request.email !== "string" ||
             (request.role !== "oswe_staff" && request.role !== "security_office")) return false;
         const id = request.operationId.toLowerCase();

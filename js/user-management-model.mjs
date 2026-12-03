@@ -39,13 +39,14 @@ export function adminError(status, code = "") {
         access_denied: "You are no longer eligible for this action, or an administrator safeguard blocked it.",
         invalid_parameters: "Check the form values and try again.",
         profile_not_found: "This account no longer has a profile. Refresh the roster.",
-        provisioning_conflict: "This email is already reserved or belongs to another account. Review the existing user or interrupted request.",
+        provisioning_conflict: "This email is already reserved or belongs to another account. Review the existing user or unfinished request.",
         provisioning_not_ready: "Setup email cannot be sent at this stage. Reload the roster and check account setup.",
         operation_id_conflict: "This request ID already belongs to another operation. Refresh before starting again.",
         onboarding_required: "This user must complete account setup first.",
         last_active_administrator: "At least one administrator must remain active.",
         recovery_target_unavailable: "A confirmed recovery email is unavailable for this account.",
-        operation_busy: "The service is busy. Wait, then retry the same request."
+        operation_busy: "The service is busy. Wait, then retry the same request.",
+        provisioning_cancelled: "This request was cancelled. Start a new request if the email is available."
     };
     const definitive = new Set([400, 401, 403, 404, 409, 422]).has(status);
     return Object.assign(new Error(Object.hasOwn(messages, code) ? messages[code] :

@@ -81,7 +81,7 @@ function showAccountSaveError(error, status) {
     if (category === "permission") {
         showAccountStatus("You do not have permission to update your profile.");
     } else if (failure.code === "22023") {
-        showAccountStatus("Full name must contain 2–100 characters.");
+        showAccountStatus("Full name must contain 2 to 100 characters.");
     } else {
         showAccountStatus(message);
     }

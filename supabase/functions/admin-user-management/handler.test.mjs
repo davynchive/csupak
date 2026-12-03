@@ -642,6 +642,48 @@ const value = (result) => Response.json(result);
 const dbError = (code, message) => Response.json({ code, message, details: "private upstream details" }, { status: 400 });
 const pathOf = (call) => new URL(call.url).pathname;
 const provisionHarness = (responses) => harness([value(user), value("oswe_admin"), ...responses], provisionEnvironment);
+
+const reviewRequest = (intent, fields = {}) => request({ body: JSON.stringify({
+    action: "review_provisioning", operationId: createUser.operationId, intent, ...fields,
+}) });
+
+test("provisioning review verifies or cancels with caller authorization and no privileged Auth calls", async () => {
+    for (const [intent, outcome] of [["verify", "auth_not_found"], ["cancel", "cancelled"], ["cancel", "cancellation_blocked"]]) {
+        const { handle, calls } = provisionHarness([value({ operationId: createUser.operationId, outcome })]);
+        await expectPage(await handle(reviewRequest(intent)), { operationId: createUser.operationId, outcome });
+        assert.equal(calls.length, 3);
+        assert(calls[2].url.endsWith("/admin_review_pending_provisioning"));
+        assert.equal(calls[2].options.headers.Authorization, token);
+        assert.deepEqual(JSON.parse(calls[2].options.body), { p_operation_id: createUser.operationId, p_action: intent });
+    }
+    const invalid = harness([]);
+    await expectError(await invalid.handle(reviewRequest("cancel", { email: provisioningEmail })), 400, "invalid_parameters");
+    const denied = harness([value(user), value("security_office")]);
+    await expectError(await denied.handle(reviewRequest("verify")), 403, "access_denied");
+});
+
+test("review handoff recovers a verified Auth account without creating another or changing the reserved email", async () => {
+    const handoff = value({ operationId: createUser.operationId, outcome: "recovery_ready",
+        fullName: "Example Staff", email: provisioningEmail, role: "oswe_staff" });
+    const { handle, calls } = provisionHarness([handoff, reserve("auth_outcome_unknown"), authClaim(),
+        value("profile_ready"), claim("requested")]);
+    await expectProvisioning(await handle(reviewRequest("recover")), "profile_ready", "requested");
+    assert.equal(calls.some(item => /\/auth\/v1\/admin\/users$/.test(item.url)), false);
+    assert.equal(JSON.parse(calls[3].options.body).p_email, provisioningEmail);
+    assert.deepEqual(JSON.parse(calls[5].options.body), { p_operation_id: createUser.operationId });
+    const busy = provisionHarness([value({ operationId: createUser.operationId, outcome: "recovery_busy" })]);
+    await expectPage(await busy.handle(reviewRequest("recover")), { operationId: createUser.operationId, outcome: "recovery_busy" });
+    assert.equal(busy.calls.length, 3);
+});
+
+test("pending provisioning totals and cancellation eligibility are exposed only through the new administrator listing", async () => {
+    const page = { total: 2, requests: [{ operationId: createUser.operationId, email: provisioningEmail,
+        fullName: "Example Staff", role: "oswe_staff", canCancel: true }], nextCursor: createUser.operationId };
+    const { handle, calls } = provisionHarness([value(page)]);
+    await expectPage(await handle(request({ body: JSON.stringify({ action: "list_pending_provisioning", limit: 1 }) })), page);
+    assert(calls[2].url.endsWith("/admin_list_pending_provisioning"));
+    assert.equal(calls[2].options.headers.Authorization, token);
+});
 const provisionRequest = (body = createUser) => request({ body: JSON.stringify(body) });
 const postAuth = (calls) => calls.filter((call) => pathOf(call) === "/auth/v1/admin/users");
 const postMail = (calls) => calls.filter((call) => pathOf(call) === "/auth/v1/recover");

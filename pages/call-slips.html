@@ -512,7 +512,7 @@
 
     <div
         id="rescheduleModal" role="dialog" aria-modal="true" aria-labelledby="rescheduleTitle" data-keyboard-dialog
-        class="app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
+        class="dialog-form app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
     >
 
         <div
@@ -649,7 +649,7 @@
 
 
     <div id="callHistoryModal" role="dialog" aria-modal="true" aria-labelledby="callHistoryTitle"
-        class="app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+        class="dialog-detail app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
         <div class="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
             style="max-height: 90vh; max-height: min(90dvh, calc(100dvh - 2rem));">
             <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4" style="flex-shrink: 0;">
@@ -663,7 +663,7 @@
     </div>
 
 
-    <dialog id="interviewCallModal" aria-labelledby="interviewCallTitle" style="width:calc(100% - 32px);max-width:576px;max-height:90vh;padding:0;border:0;border-radius:16px;margin:auto;">
+    <dialog id="interviewCallModal" aria-labelledby="interviewCallTitle" style="padding:0;border:0;border-radius:16px;" class="dialog-form">
         <form id="interviewCallForm" class="p-6" style="overflow:auto;max-height:85vh;">
             <h3 id="interviewCallTitle" class="mb-4 text-lg font-bold text-[#006B21]">Add Call Slip</h3>
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
