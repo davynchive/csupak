@@ -1,0 +1,47 @@
+.semester-controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-block-end: 1rem; }
+.semester-controls label { display: grid; gap: .25rem; font-size: .875rem; font-weight: 600; }
+.semester-controls select, .semester-reason textarea {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: .45rem .65rem;
+    border: 1px solid #a4b5aa;
+    border-radius: .6rem;
+    background: #fff;
+    color: #173627;
+}
+.semester-banner {
+    margin-block-end: 1rem;
+    padding: .6rem .85rem;
+    border: 1px solid #9ab4aa;
+    border-radius: .65rem;
+    background: #eef8f1;
+    color: #164e38;
+    font-size: .875rem;
+}
+.semester-banner a { font-weight: 700; text-decoration: underline; }
+.semester-banner[hidden], .semester-reason[hidden] { display: none; }
+.semester-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .875rem; }
+.semester-table :is(th, td) { padding: .55rem; border-bottom: 1px solid var(--um-edge); }
+.semester-table button { margin: .1rem; }
+.semester-table-scroll { overflow-x: auto; }
+.semester-reason label { display: block; font-weight: 600; }
+.semester-details-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .65rem 1rem;
+    padding: .75rem;
+    margin-block-start: .5rem;
+    border: 1px solid var(--um-edge);
+    border-radius: .6rem;
+    background: var(--um-tint);
+}
+.semester-details-grid dt { color: var(--um-muted); font-size: .8rem; }
+.semester-details-grid dd { font-weight: 600; overflow-wrap: anywhere; }
+.user-management-dialog a.um-button { display: inline-flex; align-items: center; }
+:root:is([data-theme="dark"], .dark:not([data-theme])) .semester-banner { background: #17352a; border-color: #5e967d; color: #d1fae5; }
+:root:is([data-theme="dark"], .dark:not([data-theme])) :is(.semester-controls select, .semester-reason textarea) {
+    color-scheme: dark;
+    background: #182720;
+    border-color: #698679;
+    color: #eefcf3;
+}

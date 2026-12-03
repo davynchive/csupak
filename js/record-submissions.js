@@ -32,7 +32,7 @@ function createSubmissionSession(kind, actorId) {
     }
     async function clearRejected(id, error) {
         // A database rejection can follow an earlier committed request for the same operation.
-        if (!/^(22\w{3}|23502|23503|23514)$/.test(error?.code || "")) return;
+        if (!/^(22\w{3}|23502|23503|23514|P730[1-4])$/.test(error?.code || "")) return;
         try {
             const receipt = await supabaseClient.rpc("list_my_record_submissions", { p_kind: kind, p_operation_id: id });
             if (!receipt.error && Array.isArray(receipt.data) && receipt.data.length === 0) finish(id);

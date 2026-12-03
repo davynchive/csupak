@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="../src/output.css">
     <link rel="stylesheet" href="../css/user-management.css">
     <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/semesters.css">
 </head>
 <body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
     <aside class="flex flex-col bg-[#006B21] text-white md:fixed md:inset-y-0 md:left-0 md:w-56">
@@ -117,6 +118,16 @@
                             <span class="flex-1">
                                 <span class="block text-sm font-semibold text-gray-900">Roles &amp; Access</span>
                                 <span class="mt-1 block text-sm text-gray-500">Manage user roles and account status.</span>
+                            </span>
+                            <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                        </button>
+                        <button id="openSemesters" type="button" aria-haspopup="dialog" aria-controls="semesterManagementDialog" class="flex w-full cursor-pointer items-center gap-3 px-4 py-4 text-left hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#006B21] sm:gap-4 sm:px-5">
+                            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-50 text-[#006B21]">
+                                <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18"/></svg>
+                            </span>
+                            <span class="flex-1">
+                                <span class="block text-sm font-semibold text-gray-900">Semester Management</span>
+                                <span class="mt-1 block text-sm text-gray-500">Create, activate, and close academic semesters.</span>
                             </span>
                             <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                         </button>
@@ -309,10 +320,73 @@
         </form>
     </dialog>
 
+    <dialog id="semesterManagementDialog" aria-labelledby="semesterManagementTitle" class="user-management-dialog m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-5xl overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop:bg-black/40 sm:p-6">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h3 id="semesterManagementTitle" class="text-lg font-bold">Semester Management</h3>
+            <button id="closeSemesters" type="button" class="um-button">Close</button>
+        </div>
+        <p id="semesterListStatus" class="um-status" role="status"></p>
+        <div class="um-actions">
+            <button id="refreshSemesters" type="button" class="um-button">Refresh</button>
+            <button id="newSemester" type="button" class="um-button um-primary" disabled>New semester</button>
+        </div>
+        <div id="semesterTable" class="semester-table-scroll" hidden>
+            <table class="semester-table">
+                <thead><tr><th scope="col">Academic year</th><th scope="col">Semester</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Violations</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="semesterRows"></tbody>
+            </table>
+        </div>
+        <form id="semesterEditor" class="um-form" hidden>
+            <fieldset id="semesterFields">
+                <legend id="semesterEditorTitle" class="font-semibold">New semester</legend>
+                <div class="um-filters">
+                    <label>Academic year <input name="academic_year" placeholder="2026-2027" pattern="[0-9]{4}-[0-9]{4}" maxlength="9" required></label>
+                    <label>Semester name <input name="name" minlength="2" maxlength="100" required></label>
+                    <label>Start date <input name="start_date" type="date" required></label>
+                    <label>End date <input name="end_date" type="date" required></label>
+                </div>
+                <p id="semesterEditorStatus" class="um-status" role="status"></p>
+                <div class="um-actions">
+                    <button id="cancelSemesterEdit" type="button" class="um-button">Cancel</button>
+                    <button type="submit" class="um-button um-primary">Save semester</button>
+                </div>
+            </fieldset>
+        </form>
+    </dialog>
+
+    <dialog id="semesterDetails" aria-labelledby="semesterDetailsTitle" class="user-management-dialog m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop:bg-black/40 sm:p-6">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h3 id="semesterDetailsTitle" class="text-lg font-bold">Semester Details</h3>
+            <button id="closeSemesterDetails" type="button" class="um-button" autofocus>Close</button>
+        </div>
+        <p id="semesterDetailsStatus" class="um-status" role="status"></p>
+        <div id="semesterDetailsContent" hidden>
+            <dl id="semesterDetailsOverview" class="semester-details-grid"></dl>
+            <h4 class="mt-4 font-semibold">Recorded violations</h4>
+            <dl id="semesterDetailsCounts" class="semester-details-grid"></dl>
+            <nav class="um-actions" aria-label="Semester reports">
+                <a id="semesterViolationLink" class="um-button">View Violation Records</a>
+                <a id="semesterDashboardLink" class="um-button um-primary">View Dashboard Report</a>
+            </nav>
+        </div>
+    </dialog>
+
+    <dialog id="semesterConfirmation" aria-labelledby="semesterConfirmationTitle" aria-describedby="semesterConfirmationDescription" class="user-management-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border p-5 shadow-xl backdrop:bg-black/40">
+        <h3 id="semesterConfirmationTitle" class="text-lg font-bold"></h3>
+        <p id="semesterConfirmationDescription" class="um-muted"></p>
+        <p id="semesterConfirmationStatus" class="um-status" role="status"></p>
+        <div class="um-actions">
+            <button id="cancelSemesterAction" type="button" class="um-button" autofocus>Cancel</button>
+            <button id="confirmSemesterAction" type="button" class="um-button um-primary">Confirm</button>
+        </div>
+    </dialog>
+
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
     <script src="../js/notifications.js"></script>
     <script src="../js/supabase.js"></script>
     <script src="../js/auth.js"></script>
+    <script src="../js/semesters.js"></script>
+    <script src="../js/settings-semesters.js"></script>
     <script src="../js/settings.js"></script>
     <script src="../js/settings-security.js"></script>
     <script type="module" src="../js/user-management.mjs"></script>

@@ -109,7 +109,11 @@ const closePhotoModal =
 
 let currentProfile = null;
 
-let activeSemester = null;
+let selectedSemester = null;
+let semesterCalendar = [];
+const semesterPicker = document.getElementById("reportSemester");
+const semesterBanner = document.getElementById("semesterBanner");
+const violationPeriod = document.getElementById("violationPeriod");
 
 let allViolations = [];
 
@@ -430,42 +434,10 @@ function showNav(element) {
 
 
 /* =====================================================
-   ACTIVE SEMESTER
-===================================================== */
-
-async function loadActiveSemester() {
-
-    const result =
-        await supabaseClient
-            .from("semesters")
-            .select(
-                "id, name"
-            )
-            .eq(
-                "is_active",
-                true
-            )
-            .maybeSingle();
-
-
-    if (result.error) throw result.error;
-
-
-    activeSemester =
-        result.data;
-
-
-    return Boolean(
-        activeSemester
-    );
-}
-
-
-/* =====================================================
    LOAD VIOLATIONS
 ===================================================== */
 
-async function loadViolations() {
+async function loadViolations(preferredPeriod = violationPeriod.value) {
     if (violationsLoading) return;
     violationsLoading = true;
     violationsComplete = false;
@@ -473,6 +445,8 @@ async function loadViolations() {
     allViolations = [];
     currentViolationPage = 1;
     refreshButton.disabled = true;
+    semesterPicker.disabled = true;
+    violationPeriod.disabled = true;
     renderViolations();
 
     // Publish only when every batch has succeeded.
@@ -481,7 +455,10 @@ async function loadViolations() {
     let expectedTotal = null;
     let offset = 0;
     try {
-        if (!activeSemester) throw new Error("No active semester is configured.");
+        if (!selectedSemester) {
+            violationsLoadError = "No semesters are configured.";
+            return;
+        }
         do {
             const result = await supabaseClient
                 .from("violations")
@@ -521,7 +498,7 @@ async function loadViolations() {
                 )
                 `, { count: "exact" }
             )
-                .eq("semester_id", activeSemester.id)
+                .eq("semester_id", selectedSemester.id)
                 .order("date_time", { ascending: false })
                 .order("id", { ascending: false })
                 .range(offset, offset + VIOLATION_BATCH_SIZE - 1);
@@ -551,6 +528,7 @@ async function loadViolations() {
         }
         allViolations = records;
         violationsComplete = true;
+        semesters.populateMonths(violationPeriod, selectedSemester, allViolations, preferredPeriod);
         populateViolationTypeFilter();
     } catch (error) {
         console.error("Unable to load complete violation data:", error);
@@ -559,7 +537,9 @@ async function loadViolations() {
         violationsLoadError = "Unable to load complete violation records. Use Refresh to try again.";
     } finally {
         violationsLoading = false;
-        refreshButton.disabled = false;
+        refreshButton.disabled = !selectedSemester;
+        semesterPicker.disabled = semesterCalendar.length === 0;
+        violationPeriod.disabled = !violationsComplete;
         renderViolations();
     }
 }
@@ -726,7 +706,7 @@ function getCollege(
 function getFilteredViolations() {
 
     let records =
-        allViolations.slice();
+        semesters.forPeriod(allViolations, violationPeriod.value);
 
 
     const search =
@@ -1817,9 +1797,16 @@ violationTypeFilter.addEventListener(
 );
 
 
+semesterPicker.addEventListener("change", () => {
+    selectedSemester = semesterCalendar.find(term => String(term.id) === semesterPicker.value);
+    violationPeriod.value = "";
+    void loadViolations();
+});
+violationPeriod.addEventListener("change", resetViolationPage);
+
 refreshButton.addEventListener(
     "click",
-    loadViolations
+    () => void loadViolations()
 );
 
 
@@ -1880,10 +1867,12 @@ async function initialize() {
     showPageStatus("Loading account and records...");
     try {
         if (!await loadProfile()) throw new Error("Account unavailable.");
-        if (!await loadActiveSemester()) throw new Error("Semester unavailable.");
+        semesterCalendar = await semesters.load();
+        const requested = semesters.readReportSelection(location.search);
+        selectedSemester = semesters.initializePicker(semesterCalendar, semesterPicker, semesterBanner, currentProfile.role, requested.semesterId);
         violationsLoading = false;
         showPageStatus("");
-        await loadViolations();
+        await loadViolations(String(selectedSemester?.id) === requested.semesterId ? requested.period : undefined);
     } catch (error) {
         violationsLoading = false;
         violationsLoadError = safeNetworkMessage(error);

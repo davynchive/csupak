@@ -11,6 +11,14 @@
 
 For a rollback to the legacy frontend after the grant cutover, restore the reviewed legacy write grants first. Keep the history, version tokens, submission receipts, and Storage evidence. Reconcile open Phase 2 submissions through their existing operation IDs before staff re-enter them in the legacy frontend. See [Reliable record submissions](RELIABLE_SUBMISSIONS.md) for lookup and cleanup steps.
 
+## Phase 3 extension for the coordinated release
+
+1. Run the [semester preflight](verify_semester_management.sql). After the Phase 2 migration, apply `202612040001_semester_management.sql`, then `202612040003_semester_details.sql`. Apply these two files explicitly before the frontend release. The details migration adds an administrator-authorized, read-only RPC.
+2. Release the frontend with semester-aware intake, Semester Details, and historical reporting. Verify intake, opening details and both report links, and continued access to historical cases. Allow older browser tabs to reload.
+3. After the Phase 1 grant cutover, apply `202612040002_require_violation_intake_rpc.sql` to remove the remaining browser violation INSERT grant. Hold this migration until the frontend is verified. Applying pending files in filename order would remove legacy intake too early.
+
+For frontend rollback, keep the calendar, assignments, evidence, submission receipts, and lifecycle and late-intake audit events. A Phase 2 client can still use the RPC for routine incidents in the active term. Use the Phase 3 client to submit a late-intake reason. A pre-Phase 2 client needs the reviewed legacy write grants restored before it can be served after enforcement. Reconcile pending photo drafts and use the [semester verification checklist](SEMESTER_MANAGEMENT.md) before changing any grants.
+
 On 2026-12-02, both migrations were applied in CSUPAK-TEST. Hosted requests with disposable accounts verified Security Office violation intake, OSWE call-slip creation and updates, denial of direct writes, and denial for unauthorized callers. Two parallel updates to each type of record returned one confirmed write and one conflict. The call-slip retry used the newly reviewed version. The original case associations and audit attribution were verified, and the disposable accounts, students, and complaints were removed.
 
 The maintainer reported that Phase 1 appeared to work during manual verification. Individual browser checklist results were not reported. Automated verification covered four focused JavaScript tests, including preservation of the reschedule draft during conflict review. An isolated Chrome check covered top-center toast stacking, light and dark palettes, timed and manual dismissal, persistent conflict review, and reduced motion. The production cutover remains a separate release.

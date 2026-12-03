@@ -164,7 +164,17 @@ let currentUser = null;
 
 let currentProfile = null;
 
-let activeSemester = null;
+let semesterCalendar = [];
+const semesterBanner = document.getElementById("semesterBanner");
+const incidentSemester = document.getElementById("incidentSemester");
+const lateIntakeFields = document.getElementById("lateIntakeFields");
+const lateIntakeReason = document.getElementById("lateIntakeReason");
+const semesterErrors = {
+    P7301: "The incident date is outside the configured semester dates.",
+    P7302: "Only OSWE administrators can record a late incident in a closed semester.",
+    P7303: "Enter a reason for recording this incident after the semester closed.",
+    P7304: "This semester has not been activated.",
+};
 
 let selectedPhoto = null;
 let pendingEvidence = null;
@@ -339,46 +349,25 @@ function hideNav(element) {
 }
 
 /* =====================================================
-   ACTIVE SEMESTER
+   SEMESTER CALENDAR
 ===================================================== */
 
-async function loadActiveSemester() {
-
-    const result =
-        await supabaseClient
-            .from("semesters")
-            .select(
-                "id, name, start_date, end_date"
-            )
-            .eq(
-                "is_active",
-                true
-            )
-            .maybeSingle();
-
-
-    if (result.error) throw result.error;
-
-
-    if (!result.data) {
-
-        showMessage(
-            "No active semester is currently configured.",
-            false
-        );
-
-
-        return false;
-    }
-
-
-    activeSemester =
-        result.data;
-
-
-    return true;
+async function loadSemesterCalendar() {
+    semesterCalendar = await semesters.load();
+    semesterBanner.hidden = semesterCalendar.some(term => term.is_active);
+    semesterBanner.querySelector("a").hidden = currentProfile.role !== "oswe_admin";
 }
 
+function refreshIncidentSemester() {
+    const date = semesters.day(dateTime.value.slice(0, 10));
+    const choice = semesters.intake(semesterCalendar, date, currentProfile?.role);
+    if (recordInitReady) {
+        const label = choice.term ? choice.term.name + " (" + semesters.status(choice.term) + ")" : "";
+        incidentSemester.textContent = [label, choice.message].filter(Boolean).join(". ");
+    }
+    lateIntakeFields.hidden = !choice.needsReason;
+    return choice;
+}
 
 /* =====================================================
    LOAD COURSES
@@ -486,7 +475,7 @@ function setCurrentDateTime() {
         day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
-        hour12: false
+        hourCycle: "h23"
     });
 
     const parts = formatter.formatToParts(now);
@@ -1062,18 +1051,17 @@ async function saveViolation(
         }
 
 
-        if (!activeSemester) {
-
-            showMessage(
-                "No active semester is available.",
-                false
-            );
-
-
+        const choice = refreshIncidentSemester();
+        if (!choice.allowed) {
+            showMessage(choice.message, false);
+            dateTime.focus();
             return;
         }
-
-
+        if (choice.needsReason && !lateIntakeReason.value.trim()) {
+            showMessage(semesterErrors.P7303, false);
+            lateIntakeReason.focus();
+            return;
+        }
     }
 
     if (pendingEvidence === null && violationType.value === "Illegal Parking" && !selectedPhoto) {
@@ -1104,10 +1092,11 @@ async function saveViolation(
         if (!data) {
             const payload = {
                 student_id: studentId.value.trim(), student_name: studentName.value.trim(),
-                course_id: courseId.value, year_level: yearLevel.value, semester_id: activeSemester.id,
+                course_id: courseId.value, year_level: yearLevel.value,
                 violation_type: violationType.value === "Others" ? specifyViolation.value.trim() : violationType.value,
                 location: locationInput.value.trim() || null, caught_apprehended_by: caughtBy.value.trim() || null,
-                date_time: new Date(dateTime.value + ":00+08:00").toISOString(), remarks: remarks.value.trim() || null,
+                date_time: new Date(dateTime.value + "+08:00").toISOString(), remarks: remarks.value.trim() || null,
+                late_reason: lateIntakeFields.hidden ? null : lateIntakeReason.value.trim(),
             };
             const photo = selectedPhoto ? await describeSubmissionPhoto(selectedPhoto) : null;
             operationId = await violationSubmission.begin(payload, photo);
@@ -1139,8 +1128,10 @@ async function saveViolation(
             throw new Error();
         }
     } catch (error) {
-        showMessage(error.message?.startsWith("An earlier submission") ? error.message :
-            "Submission could not be confirmed. Your draft is still available. Retry the same details or check Recent submissions.", false);
+        const semesterError = semesterErrors[error.code];
+        if (semesterError) await loadSemesterCalendar().catch(() => {});
+        showMessage(semesterError || (error.message?.startsWith("An earlier submission") ? error.message :
+            "Submission could not be confirmed. Your draft is still available. Retry the same details or check Recent submissions."), false);
     } finally {
         isSaving = false;
         updateFormState();
@@ -1158,7 +1149,9 @@ function updateFormState() {
     removePhotoButton.disabled = isSaving;
     clearButton.disabled = isSaving;
     clearButton.textContent = retryMode ? "Cancel Pending Draft" : "Clear";
-    submitButton.disabled = isSaving || (!recordInitReady && !retryMode);
+    const choice = refreshIncidentSemester();
+    lateIntakeReason.disabled = isSaving || retryMode;
+    submitButton.disabled = isSaving || (!retryMode && (!recordInitReady || !choice.allowed));
     if (!isSaving) submitButton.textContent = retryMode ? "Retry Photo" : "Save Violation";
 }
 
@@ -1285,6 +1278,8 @@ logoutButton.addEventListener(
    INITIALIZE
 ===================================================== */
 
+dateTime.addEventListener("input", updateFormState);
+
 async function initialize() {
     updateSpecifyViolation();
     setCurrentDateTime();
@@ -1292,8 +1287,8 @@ async function initialize() {
     showMessage(recordInitReason, false);
     try {
         if (!await loadUser()) throw new Error("Account unavailable.");
-        const [semesterLoaded, coursesLoaded] = await Promise.all([loadActiveSemester(), loadCourses()]);
-        if (!semesterLoaded || !coursesLoaded || !courses.length) throw new Error("Required form data unavailable.");
+        const [, coursesLoaded] = await Promise.all([loadSemesterCalendar(), loadCourses()]);
+        if (!coursesLoaded || !courses.length) throw new Error("Required form data unavailable.");
         violationSubmission = createSubmissionSession("violation", currentUser.id);
         refreshViolationReceipts = mountSubmissionReceipts(violationForm, "violation", violationSubmission, {
             busy: () => isSaving, resume: resumeEvidence, cancel: cancelViolation, acknowledge: acknowledgeViolation,
@@ -1303,7 +1298,7 @@ async function initialize() {
         hideMessage();
         if (document.activeElement !== studentId) scheduleStudentLookup();
     } catch (error) {
-        recordInitReason = safeNetworkMessage(error, "Recording is unavailable. Account, active semester, or courses could not be loaded. Reload to try again.");
+        recordInitReason = safeNetworkMessage(error, "Recording is unavailable. Account, semester calendar, or courses could not be loaded. Reload to try again.");
         showMessage(recordInitReason, false);
     } finally { updateFormState(); }
 }

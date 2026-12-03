@@ -161,6 +161,7 @@ async function initializeSettings() {
     document.getElementById("systemAdministration").hidden = !isAdmin;
     document.getElementById("personalSettings").hidden = false;
     showPageStatus("");
+    if (isAdmin && location.hash === "#semesters") document.getElementById("openSemesters").click();
 }
 
 initializeSettings();

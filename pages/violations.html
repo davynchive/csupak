@@ -17,6 +17,7 @@
     >
     <link rel="stylesheet" href="../css/record-writes.css">
     <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/semesters.css">
 </head>
 
 
@@ -200,6 +201,15 @@
             class="hidden px-8 py-7"
         >
 
+
+            <p id="semesterBanner" class="semester-banner" role="status" hidden>
+                No semester is active. Historical records are available.
+                <a href="settings.html#semesters" hidden>Manage semesters</a>
+            </p>
+            <div class="semester-controls">
+                <label>Semester <select id="reportSemester" disabled></select></label>
+                <label>Reporting period <select id="violationPeriod" disabled></select></label>
+            </div>
 
             <!-- =================================================
                  FILTERS
@@ -462,6 +472,7 @@
     <script src="../js/notifications.js"></script>
     <script src="../js/supabase.js"></script>
     <script src="../js/auth.js"></script>
+    <script src="../js/semesters.js"></script>
     <script src="../js/record-writes.js"></script>
     <script src="../js/violations.js"></script>
 

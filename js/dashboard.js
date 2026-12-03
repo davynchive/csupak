@@ -149,7 +149,10 @@ let currentUser = null;
 
 let currentProfile = null;
 
-let activeSemester = null;
+let selectedSemester = null;
+let semesterCalendar = [];
+const semesterPicker = document.getElementById("reportSemester");
+const semesterBanner = document.getElementById("semesterBanner");
 
 let allViolations = [];
 
@@ -434,48 +437,21 @@ function hideElement(element) {
 
 
 /* =====================================================
-   ACTIVE SEMESTER
+   REPORTING SEMESTER
 ===================================================== */
 
-async function loadActiveSemester() {
-
-    const result =
-        await supabaseClient
-            .from("semesters")
-            .select("*")
-            .eq(
-                "is_active",
-                true
-            )
-            .maybeSingle();
-
-
-    if (result.error) throw result.error;
-
-
-    activeSemester =
-        result.data;
-
-    const academicYear = document.getElementById("dashboardAcademicYear");
-    const yearRange = activeSemester?.name?.match(/\b(\d{4})\s*[-–—]\s*(\d{4})\b/);
-    if (academicYear) academicYear.textContent = yearRange ? `SY ${yearRange[1]}–${yearRange[2]}` : "—";
-
-
-    if (
-        activeSemester &&
-        reportSemesterName
-    ) {
-
-        reportSemesterName.textContent =
-            activeSemester.name;
+async function refreshDashboardSemester(preferredPeriod) {
+    semesterPicker.disabled = true;
+    const term = selectedSemester;
+    document.getElementById("dashboardAcademicYear").textContent = term?.academic_year || "";
+    reportSemesterName.textContent = term ? term.name + " (" + semesters.status(term) + ")" : "No semesters configured";
+    try {
+        await loadViolations(preferredPeriod);
+        showPageStatus("");
+    } finally {
+        semesterPicker.disabled = semesterCalendar.length === 0;
     }
-
-
-    return Boolean(
-        activeSemester
-    );
 }
-
 
 /* =====================================================
    LOAD VIOLATIONS
@@ -486,7 +462,8 @@ async function loadActiveSemester() {
    → College
 ===================================================== */
 
-async function loadViolations() {
+async function loadViolations(preferredPeriod) {
+    dashboardLoading = true;
     violationsComplete = false;
     violationsLoadError = null;
     allViolations = [];
@@ -495,7 +472,10 @@ async function loadViolations() {
     if (violationsErrorMessage) violationsErrorMessage.hidden = true;
     renderDashboard();
 
-    if (!activeSemester) {
+    if (!selectedSemester) {
+        dashboardLoading = false;
+        violationsLoadError = "No semesters are configured.";
+        renderDashboard();
         return;
     }
 
@@ -505,9 +485,6 @@ async function loadViolations() {
     let expectedTotal = null;
     let offset = 0;
     try {
-        if (!activeSemester) {
-            throw new Error("No active semester is configured.");
-        }
         do {
             const result = await supabaseClient
                 .from("violations")
@@ -540,7 +517,7 @@ async function loadViolations() {
                 )
                 `, { count: "exact" }
             )
-                .eq("semester_id", activeSemester.id)
+                .eq("semester_id", selectedSemester.id)
                 .order("date_time", { ascending: false })
                 .order("id", { ascending: false })
                 .range(offset, offset + VIOLATION_BATCH_SIZE - 1);
@@ -571,11 +548,11 @@ async function loadViolations() {
         }
         for (const violation of retrievedViolations) {
             validateReportRecord(violation);
-            if (!getManilaPeriod(violation.date_time)) {
+            if (!semesters.month(violation.date_time)) {
                 throw new Error("Report data contains a missing or invalid violation date.");
             }
         }
-        populateReportPeriods(retrievedViolations);
+        semesters.populateMonths(reportMonth, selectedSemester, retrievedViolations, preferredPeriod);
         allViolations = retrievedViolations;
         violationsComplete = true;
         dashboardLoading = false;
@@ -691,33 +668,11 @@ function validateReportRecord(violation) {
     }
 }
 
-function getManilaPeriod(value) {
-    if (typeof value !== "string" && !(value instanceof Date)) return null;
-    if (typeof value === "string" && !value.trim()) return null;
-    // Reject ambiguous timestamps rather than interpreting them in the browser timezone.
-    if (typeof value === "string") {
-        if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)) return null;
-        const day = value.slice(0, 10);
-        const calendarDate = new Date(day + "T00:00:00Z");
-        if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== day) return null;
-        if (value.length === 10) value += "T00:00:00+08:00";
-    }
-    const date = value instanceof Date ? value : new Date(value);
-    if (!Number.isFinite(date.getTime())) return null;
-    const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "Asia/Manila", year: "numeric", month: "2-digit"
-    }).formatToParts(date);
-    return parts.find(part => part.type === "year").value + "-" +
-        parts.find(part => part.type === "month").value;
-}
-
 function filterByMonth() {
     if (!Array.from(reportMonth.options).some(option => option.value === reportMonth.value)) {
         throw new Error("Invalid report period.");
     }
-    monthlyViolations = allViolations.filter(violation =>
-        getManilaPeriod(violation.date_time) === reportMonth.value
-    );
+    monthlyViolations = semesters.forPeriod(allViolations, reportMonth.value);
 }
 
 
@@ -1005,7 +960,7 @@ function renderCollegeCards() {
 
         collegeCards.innerHTML =
             "<div class=\"col-span-full rounded-xl bg-white/10 px-4 py-6 text-center text-sm text-green-100\">" +
-                "No violation records for this month." +
+                "No violation records for this reporting period." +
             "</div>";
 
 
@@ -1133,7 +1088,7 @@ function openCollegeModal(
     modalCollegeMonth.textContent =
         monthOption
             ? monthOption.textContent
-            : "Selected Month";
+            : "Selected Period";
 
 
     modalCollegeTotal.textContent =
@@ -1295,7 +1250,7 @@ function renderRecentRecords() {
         recentRecords.innerHTML =
             "<div class=\"rounded-xl bg-gray-50 px-4 py-8 text-center\">" +
                 "<p class=\"text-sm text-gray-500\">" +
-                    "No violation records for this month." +
+                    "No violation records for this reporting period." +
                 "</p>" +
             "</div>";
 
@@ -1754,13 +1709,10 @@ function generateReport() {
     const monthName =
         monthOption
             ? monthOption.textContent
-            : "Selected Month";
+            : "Selected Period";
 
 
-    const semesterName =
-        activeSemester
-            ? activeSemester.name
-            : "Active Semester";
+    const semesterName = selectedSemester.name + " (" + semesters.status(selectedSemester) + ")";
 
 
     /*
@@ -1966,7 +1918,7 @@ function generateReport() {
 
             "<h1>CSUPAK</h1>" +
 
-            "<h2>Monthly Violation Report</h2>" +
+            "<h2>Violation Report</h2>" +
 
 
             "<p class=\"meta\">" +
@@ -1978,7 +1930,7 @@ function generateReport() {
 
 
             "<p class=\"meta\">" +
-                "<strong>Month:</strong> " +
+                "<strong>Reporting period:</strong> " +
                 escapeHtml(
                     monthName
                 ) +
@@ -2122,37 +2074,15 @@ function canGenerateReport() {
     return currentProfile && ["oswe_admin", "oswe_staff"].includes(currentProfile.role);
 }
 
-function populateReportPeriods(violations) {
-    const current = getManilaPeriod(new Date());
-    const periods = new Set(violations.map(violation => getManilaPeriod(violation.date_time)));
-    periods.add(current);
-    const start = getManilaPeriod(activeSemester.start_date);
-    const end = getManilaPeriod(activeSemester.end_date);
-    if (start && end && start <= end) {
-        let [year, month] = start.split("-").map(Number);
-        const key = () => String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0");
-        while (key() <= end) {
-            periods.add(key());
-            if (++month > 12) { month = 1; year++; }
-        }
-    }
-    const choices = Array.from(periods).sort();
-    reportMonth.replaceChildren();
-    for (const period of choices) {
-        const option = document.createElement("option");
-        option.value = period;
-        option.textContent = new Intl.DateTimeFormat("en-US", {
-            timeZone: "Asia/Manila", month: "long", year: "numeric"
-        }).format(new Date(period + "-15T00:00:00Z"));
-        reportMonth.appendChild(option);
-    }
-    reportMonth.value = current;
-}
-
-
 /* =====================================================
    EVENTS
 ===================================================== */
+
+semesterPicker.addEventListener("change", () => {
+    selectedSemester = semesterCalendar.find(term => String(term.id) === semesterPicker.value);
+    hideCollegeModal();
+    void refreshDashboardSemester();
+});
 
 if (reportMonth) {
 
@@ -2232,16 +2162,17 @@ async function initializeDashboard() {
     renderDashboard();
     try {
         if (!await loadUserProfile()) throw new Error("Profile unavailable.");
-        if (!await loadActiveSemester()) throw new Error("Active semester unavailable.");
-        await loadViolations();
-        showPageStatus(violationsComplete ? "" : violationsLoadError);
+        semesterCalendar = await semesters.load();
+        const requested = semesters.readReportSelection(location.search);
+        selectedSemester = semesters.initializePicker(semesterCalendar, semesterPicker, semesterBanner, currentProfile.role, requested.semesterId);
+        await refreshDashboardSemester(String(selectedSemester?.id) === requested.semesterId ? requested.period : undefined);
     } catch (error) {
         dashboardLoading = false;
         showPageStatus(safeNetworkMessage(error));
         violationsComplete = false;
         allViolations = [];
         monthlyViolations = [];
-        violationsLoadError = "Dashboard and reports are unavailable. Account or active-semester information could not be loaded. Reload the page to try again.";
+        violationsLoadError = "Dashboard and reports are unavailable. Account or semester information could not be loaded. Reload the page to try again.";
         renderDashboard();
     }
 }
