@@ -226,10 +226,12 @@ addForm.addEventListener("submit", async event => {
         if (result.operationId !== request.operationId) throw adminError();
         if (result.provisioningState === "auth_outcome_unknown" && result.emailState === null) {
             setText("addUserStatus", "Account creation is unconfirmed. Wait at least one minute, then resume the original request.");
+            showToast("The account creation outcome is unconfirmed.", "warning");
         } else if (result.provisioningState === "profile_ready" && emailOutcomeMessage(result.emailState)) {
             journal.finish(intent);
             setAddRequest(null);
             setText("addUserStatus", `The account is on the roster. ${emailOutcomeMessage(result.emailState)}`);
+            showToast("Account added to the roster.", "success");
             byId("viewUsersAfterAdd").hidden = false;
         } else throw adminError();
     } catch (error) {
@@ -328,6 +330,13 @@ actionForm.addEventListener("submit", async event => {
         if (!resend && outcome !== "recovery_cooldown") journal.finish(intent);
         actionFinished = outcome !== "recovery_cooldown";
         setText("userActionStatus", message);
+        if (isMail) {
+            const tone = outcome === "requested" ? "success" : outcome === "onboarding_complete" ? "info" : "warning";
+            showToast(message, tone);
+        } else {
+            setText("userActionStatus", "");
+            showToast(message, outcome === "applied" ? "success" : "info");
+        }
         if (action === "update_name" && target.id === actor && outcome === "applied") {
             const profile = await getCurrentProfile({ id: actor });
             if (profile && actorId === actor) settingsAccount.profile.full_name = profile.full_name;

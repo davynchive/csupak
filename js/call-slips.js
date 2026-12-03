@@ -561,7 +561,7 @@ interviewCallForm.addEventListener("submit", async event => {
         confirmed = true;
         await loadCallSlips();
         if (isCurrent()) {
-            showRecordToast(callSlipsComplete ? "Call Slip added successfully."
+            showToast(callSlipsComplete ? "Call Slip added successfully."
                 : "Call Slip saved, but the view could not be refreshed. Use Refresh to reload the records.",
                 callSlipsComplete ? "success" : "warning");
         }

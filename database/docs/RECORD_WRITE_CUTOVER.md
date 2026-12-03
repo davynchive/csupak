@@ -2,7 +2,14 @@
 
 `202612020001_record_write_rpcs.sql` adds version tokens, changes authenticated violation intake to derive `recorded_by` and the initial status on the server, and installs the record RPCs. The existing frontend can still insert call slips and update records during this compatibility stage. Actual changes through those legacy update paths advance the same version token. The existing history triggers still record the authenticated actor.
 
-After deploying the new frontend and allowing old browser tabs to reload, apply `202612020002_restrict_record_writes.sql`. It removes direct call-slip inserts and updates and direct violation updates from browser roles. Normal violation intake retains its column-limited INSERT grant. READ and DELETE policies and established role eligibility remain in place. For a frontend rollback after this stage, restore the reviewed legacy write grants before serving the old frontend; preserve the history records and version tokens.
+## Coordinated production cutover for Phases 1 and 2
+
+1. Confirm a recoverable production backup and run the applicable TEST browser checklists before scheduling the release.
+2. Apply `202612020001_record_write_rpcs.sql` if it is pending, then apply `202612030001_reliable_submissions.sql`. The Phase 2 RPCs call the Phase 1 call-slip creation RPC. Leave the legacy grants available during this compatibility stage so the currently deployed frontend can keep writing.
+3. Release the frontend that uses both sets of RPCs. Verify violation recording, call-slip scheduling, a complaint with a call slip, receipt recovery, and evidence access. Allow users to reload old tabs before changing the grants.
+4. Apply `202612020002_restrict_record_writes.sql` separately after the frontend and write paths are verified. It removes direct call-slip inserts and updates and direct violation updates from browser roles. Legacy violation intake retains its column-limited INSERT grant. READ and DELETE policies and established role eligibility remain in place.
+
+For a rollback to the legacy frontend after the grant cutover, restore the reviewed legacy write grants first. Keep the history, version tokens, submission receipts, and Storage evidence. Reconcile open Phase 2 submissions through their existing operation IDs before staff re-enter them in the legacy frontend. See [Reliable record submissions](RELIABLE_SUBMISSIONS.md) for lookup and cleanup steps.
 
 On 2026-12-02, both migrations were applied in CSUPAK-TEST. Hosted requests with disposable accounts verified Security Office violation intake, OSWE call-slip creation and updates, denial of direct writes, and denial for unauthorized callers. Two parallel updates to each type of record returned one confirmed write and one conflict. The call-slip retry used the newly reviewed version. The original case associations and audit attribution were verified, and the disposable accounts, students, and complaints were removed.
 

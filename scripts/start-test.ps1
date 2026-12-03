@@ -202,7 +202,8 @@ try {
         'pages/settings.html', 'pages/account-setup.html', 'js/account-setup.mjs',
         'js/account-setup-flow.mjs', 'js/recovery-shared.mjs', 'js/forgot-password.mjs',
         'js/password-recovery-flow.mjs', 'js/reset-password.mjs', 'pages/reset-password.html', 'src/output.css',
-        'js/record-writes.js', 'css/record-writes.css',
+        'js/record-writes.js', 'js/record-submissions.js', 'css/record-writes.css',
+        'js/notifications.js', 'css/notifications.css',
         'js/user-management.mjs', 'js/user-management-model.mjs', 'css/user-management.css'
     )
     foreach ($file in $requiredFiles) {

@@ -84,7 +84,7 @@ async function logout() {
         window.location.href = "../index.html";
         return true;
     } catch (error) {
-        showPageStatus(safeNetworkMessage(error, "Unable to sign out. Please try again."));
+        showToast(safeNetworkMessage(error, "Unable to sign out. Please try again."), "error");
         return false;
     } finally {
         logoutPending = false;

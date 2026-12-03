@@ -167,9 +167,9 @@ let currentProfile = null;
 let activeSemester = null;
 
 let selectedPhoto = null;
-let savedViolationId = null;
-let uploadedPhotoPath = null;
-let photoMetadataPending = false;
+let pendingEvidence = null;
+let violationSubmission;
+let refreshViolationReceipts = () => {};
 let isSaving = false;
 
 let courses = [];
@@ -599,8 +599,6 @@ function showPhotoPreview(file) {
 
 function removeSelectedPhoto(force = false) {
     if (isSaving && force !== true) return;
-    uploadedPhotoPath = null;
-    photoMetadataPending = false;
 
     selectedPhoto =
         null;
@@ -627,8 +625,8 @@ function removeSelectedPhoto(force = false) {
         .add(
             "hidden"
         );
-    if (savedViolationId !== null) {
-        showMessage("Violation #" + savedViolationId + " was saved. Select a photo to retry, or choose Start New Violation.", true);
+    if (pendingEvidence !== null) {
+        showMessage("Select the original photo or try completing the staged evidence without another upload.", false);
     }
 
 }
@@ -749,7 +747,7 @@ const studentLookupStatus = document.getElementById("studentLookupStatus");
 const studentLookupProfileNote = document.getElementById("studentLookupProfileNote");
 const handledStudentIds = new Map();
 const filledStudentFields = new Map();
-let studentLookupTimer, studentNoticeTimer, studentLookupOffer, studentLookupFocus;
+let studentLookupTimer, studentLookupOffer, studentLookupFocus;
 let studentLookupVersion = 0;
 let pendingLookupVersion = -1;
 let lookupInputId = studentId.value.trim();
@@ -764,7 +762,6 @@ function syncStudentLookupId() {
     if (id === lookupInputId) return id;
     lookupInputId = id;
     invalidateStudentLookup();
-    clearTimeout(studentNoticeTimer);
     studentLookupStatus.textContent = "";
     studentLookupProfileNote.hidden = handledStudentIds.get(id) !== true;
     for (const [field, value] of filledStudentFields) {
@@ -778,14 +775,14 @@ function syncStudentLookupId() {
 function scheduleStudentLookup() {
     const id = syncStudentLookupId();
     clearTimeout(studentLookupTimer);
-    if (!recordInitReady || isSaving || savedViolationId !== null || !id || /[\u0000-\u001f\u007f]/.test(id) ||
+    if (!recordInitReady || isSaving || pendingEvidence !== null || !id || /[\u0000-\u001f\u007f]/.test(id) ||
         !studentId.validity.valid || handledStudentIds.has(id) || pendingLookupVersion === studentLookupVersion) return;
     const version = studentLookupVersion;
     studentLookupTimer = setTimeout(() => findStudentForAutofill(id, version), 250);
 }
 
 async function findStudentForAutofill(id, version) {
-    const isCurrent = () => version === studentLookupVersion && !isSaving && savedViolationId === null && studentId.value.trim() === id;
+    const isCurrent = () => version === studentLookupVersion && !isSaving && pendingEvidence === null && studentId.value.trim() === id;
     if (!isCurrent()) return;
     pendingLookupVersion = version;
     try {
@@ -844,9 +841,9 @@ document.getElementById("useExistingStudent").addEventListener("click", () => {
             field.value = value;
         }
         studentLookupFocus = studentName;
-        studentLookupStatus.textContent = "Student details successfully filled.";
-        clearTimeout(studentNoticeTimer);
-        studentNoticeTimer = setTimeout(() => { studentLookupStatus.textContent = ""; }, 4500);
+        studentLookupDialog.close();
+        showToast("Student details successfully filled.", "success");
+        return;
     }
     studentLookupDialog.close();
 });
@@ -857,294 +854,85 @@ studentLookupDialog.addEventListener("close", () => {
     if (!isSaving) (focus?.isConnected && focus !== document.body && !focus.disabled ? focus : studentName).focus();
 });
 
-async function getOrCreateStudent() {
-    const studentIdValue = studentId.value.trim();
-    const existingResult = await lookupStudent(studentIdValue);
+async function advanceEvidence(receipt, photo) {
+    const operationId = receipt.operation_id;
+    const finish = () => supabaseClient.rpc("submit_violation_record", { p_operation_id: operationId });
+    const first = await finish();
+    if (first.error || !first.data) throw first.error || new Error();
+    if (first.data.state !== "awaiting_photo" || !photo) return first.data;
 
-
-    if (existingResult.error) {
-
-        console.error(
-            "Student lookup error:",
-            existingResult.error
-        );
-
-
-        return {
-            success: false,
-            studentId: null
-        };
+    const expected = first.data.photo;
+    const chosen = await describeSubmissionPhoto(photo);
+    if (!expected || chosen.digest !== expected.digest || chosen.size !== expected.size || chosen.type !== expected.type) {
+        showMessage("Select the original photo to complete this submission. The staged draft is still available.", false);
+        return first.data;
     }
+    if (first.data.path !== "submissions/" + operationId) throw new Error();
+    // A timeout or an existing object may mean the upload already landed. Always reconcile.
+    await supabaseClient.storage.from("violation-photos").upload(first.data.path, photo, {
+        upsert: false, contentType: chosen.type,
+    }).catch(() => null);
+    const final = await finish();
+    if (final.error || !final.data) throw final.error || new Error();
+    return final.data;
+}
 
+function completeViolationReceipt(receipt) {
+    const active = violationSubmission.pending()?.id === receipt.operation_id;
+    violationSubmission.finish(receipt.operation_id);
+    if (active) resetViolationForm();
+    else pendingEvidence = null;
+    showToast("Violation #" + receipt.record_id + " saved successfully.", "success");
+}
 
-    /*
-        EXISTING STUDENT
-
-        Reuse their student database ID.
-
-        We do not overwrite existing information
-        while recording a new violation.
-    */
-
-    if (existingResult.data) {
-
-        return {
-            success: true,
-            studentId:
-                existingResult.data.id
-        };
+function acknowledgeViolation(receipt) {
+    if (violationSubmission.pending()?.id === receipt.operation_id) resetViolationForm();
+    else if (pendingEvidence?.operation_id === receipt.operation_id) {
+        pendingEvidence = null;
+        updateFormState();
     }
+    violationSubmission.finish(receipt.operation_id);
+    refreshViolationReceipts();
+}
 
+async function resumeEvidence(receipt) {
+    if (!recordInitReady || isSaving) return;
+    try {
+        const unresolved = pendingEvidence?.operation_id || violationSubmission.pending()?.id;
+        if (unresolved && unresolved !== receipt.operation_id) {
+            showMessage("Resolve the current submission before resuming another evidence draft.", false);
+            return;
+        }
+    } catch { showMessage("Submission recovery is unavailable in this browser.", false); return; }
+    pendingEvidence = receipt;
+    updateFormState();
+    await saveViolation({ preventDefault() {} });
+}
 
-    /*
-        NEW STUDENT
-    */
-
-    const insertResult =
-        await supabaseClient
-            .from("students")
-            .insert({
-
-                student_id:
-                    studentIdValue,
-
-                student_name:
-                    studentName
-                        .value
-                        .trim(),
-
-                course_id:
-                    Number(
-                        courseId.value
-                    ),
-
-                year_level:
-                    Number(
-                        yearLevel.value
-                    )
-            })
-            .select(
-                "id"
-            )
-            .single();
-
-
-    if (insertResult.error) {
-
-        if (insertResult.error.code === "23505") {
-            // A concurrent recording may have registered the same Student ID.
-            const concurrentResult = await lookupStudent(studentIdValue);
-            if (!concurrentResult.error && concurrentResult.data) {
-                return { success: true, studentId: concurrentResult.data.id };
+function cancelViolation(receipt) {
+    confirmSubmissionCancellation("violation", async () => {
+        if (isSaving) return;
+        isSaving = true;
+        updateFormState();
+        try {
+            let result = await cancelRecordSubmission("violation", receipt.operation_id);
+            if (result.error?.code === "55000" && receipt.path === "submissions/" + receipt.operation_id) {
+                // Delete bytes through Storage; a concurrent completion blocks this deletion.
+                await supabaseClient.storage.from("violation-photos").remove([receipt.path]).catch(() => null);
+                result = await cancelRecordSubmission("violation", receipt.operation_id);
             }
-        }
-
-        console.error(
-            "Student insert error:",
-            insertResult.error
-        );
-
-
-        return {
-            success: false,
-            studentId: null
-        };
-    }
-
-
-    return {
-        success: true,
-        studentId:
-            insertResult.data.id
-    };
+            if (result.error || !result.data) throw new Error();
+            if (result.data.state === "completed") {
+                showToast("The violation already saved. Review its receipt before clearing the form.", "info");
+            } else {
+                acknowledgeViolation(result.data);
+                hideMessage();
+                showToast("Violation draft cancelled.", "info");
+            }
+        } catch { showMessage("The cancellation could not be confirmed. Check Recent submissions and retry cleanup if needed.", false); }
+        finally { isSaving = false; updateFormState(); refreshViolationReceipts(); }
+    });
 }
-
-
-/* =====================================================
-   CREATE VIOLATION
-===================================================== */
-
-async function createViolation(
-    databaseStudentId
-) {
-
-    const result =
-        await supabaseClient
-            .from("violations")
-            .insert({
-
-                student_id:
-                    databaseStudentId,
-
-                semester_id:
-                    activeSemester.id,
-
-                violation_type:
-                    violationType.value === "Others"
-                        ? specifyViolation.value.trim()
-                        : violationType.value,
-
-                location:
-                    locationInput
-                        .value
-                        .trim() ||
-                    null,
-
-                caught_apprehended_by:
-                    caughtBy
-                        .value
-                        .trim() ||
-                    null,
-
-                date_time:
-                    new Date(dateTime.value + ":00+08:00").toISOString(),
-
-                remarks:
-                    remarks
-                        .value
-                        .trim() ||
-                    null
-            })
-            .select(
-                "id"
-            )
-            .single();
-
-
-    if (result.error) {
-
-        console.error(
-            "Violation insert error:",
-            result.error
-        );
-
-
-        return {
-            success: false,
-            violationId: null
-        };
-    }
-
-
-    return {
-        success: true,
-        violationId:
-            result.data.id
-    };
-}
-
-
-/* =====================================================
-   SAFE FILE NAME
-===================================================== */
-
-function makeSafeFileName(
-    fileName
-) {
-
-    return fileName.replace(
-        /[^a-zA-Z0-9._-]/g,
-        "_"
-    );
-}
-
-
-/* =====================================================
-   PHOTO PATH
-===================================================== */
-
-function createPhotoPath(
-    violationId,
-    file
-) {
-
-    const safeName =
-        makeSafeFileName(
-            file.name
-        );
-
-
-    return (
-        String(
-            violationId
-        ) +
-        "/" +
-        Date.now() +
-        "-" +
-        safeName
-    );
-}
-
-
-/* =====================================================
-   UPLOAD PHOTO
-===================================================== */
-
-async function uploadViolationPhoto(
-    violationId
-) {
-
-    if (!selectedPhoto) {
-
-        return {
-            success: true
-        };
-    }
-
-
-    if (!uploadedPhotoPath) {
-        const filePath = createPhotoPath(violationId, selectedPhoto);
-        const uploadResult = await supabaseClient.storage
-            .from("violation-photos")
-            .upload(filePath, selectedPhoto, {
-                cacheControl: "3600", upsert: false,
-                contentType: selectedPhoto.type
-            });
-        if (uploadResult.error) {
-            console.error("Photo upload error:", uploadResult.error);
-            return { success: false, stage: "upload" };
-        }
-        // Keep the successful upload for metadata-only retries.
-        uploadedPhotoPath = filePath;
-        photoMetadataPending = true;
-    }
-
-    const metadataResult =
-        await supabaseClient
-            .from(
-                "violation_photos"
-            )
-            .insert({
-
-                violation_id:
-                    violationId,
-
-                file_path:
-                    uploadedPhotoPath,
-
-                file_name:
-                    selectedPhoto.name,
-
-                file_size:
-                    selectedPhoto.size,
-
-                uploaded_by:
-                    currentUser.id
-            });
-
-
-    if (metadataResult.error) {
-        console.error("Photo metadata error:", metadataResult.error);
-        return { success: false, stage: "metadata" };
-    }
-    photoMetadataPending = false;
-    return { success: true };
-}
-
-
-/* =====================================================
-   SAVE VIOLATION
-===================================================== */
 
 async function saveViolation(
     event
@@ -1154,12 +942,12 @@ async function saveViolation(
 
 
     if (isSaving) return;
-    if (!recordInitReady && savedViolationId === null) { showMessage(recordInitReason, false); return; }
+    if (!recordInitReady && pendingEvidence === null) { showMessage(recordInitReason, false); return; }
 
     hideMessage();
 
 
-    if (savedViolationId === null) {
+    if (pendingEvidence === null) {
         if (
             !studentId
                 .value
@@ -1288,12 +1076,7 @@ async function saveViolation(
 
     }
 
-    if (savedViolationId !== null && !selectedPhoto) {
-        showMessage("Violation #" + savedViolationId + " was saved. Select a photo to retry, or choose Start New Violation.", false);
-        return;
-    }
-
-    if (savedViolationId === null && violationType.value === "Illegal Parking" && !selectedPhoto) {
+    if (pendingEvidence === null && violationType.value === "Illegal Parking" && !selectedPhoto) {
     showMessage("A photo attachment is required for Illegal Parking.", false);
 
     photoInput.click();
@@ -1315,55 +1098,58 @@ async function saveViolation(
     invalidateStudentLookup();
     isSaving = true;
     updateFormState();
+    let operationId;
     try {
-        if (savedViolationId === null) {
-            submitButton.textContent = "Saving...";
-            const studentResult = await getOrCreateStudent();
-            if (!studentResult.success) {
-                showMessage("Unable to save the student information.", false);
-                return;
+        let data = pendingEvidence;
+        if (!data) {
+            const payload = {
+                student_id: studentId.value.trim(), student_name: studentName.value.trim(),
+                course_id: courseId.value, year_level: yearLevel.value, semester_id: activeSemester.id,
+                violation_type: violationType.value === "Others" ? specifyViolation.value.trim() : violationType.value,
+                location: locationInput.value.trim() || null, caught_apprehended_by: caughtBy.value.trim() || null,
+                date_time: new Date(dateTime.value + ":00+08:00").toISOString(), remarks: remarks.value.trim() || null,
+            };
+            const photo = selectedPhoto ? await describeSubmissionPhoto(selectedPhoto) : null;
+            operationId = await violationSubmission.begin(payload, photo);
+            const result = await supabaseClient.rpc("submit_violation_record", {
+                p_operation_id: operationId, p_record: payload, p_photo: photo,
+            });
+            if (result.error) {
+                await violationSubmission.clearRejected(operationId, result.error);
+                throw result.error;
             }
-            const violationResult = await createViolation(studentResult.studentId);
-            if (!violationResult.success) {
-                showMessage("Unable to save the violation.", false);
-                return;
-            }
-            savedViolationId = violationResult.violationId;
-            updateFormState();
+            data = result.data;
         }
-        if (selectedPhoto) {
-            submitButton.textContent = photoMetadataPending
-                ? "Saving photo details..." : "Uploading photo...";
-            const photoResult = await uploadViolationPhoto(savedViolationId);
-            if (!photoResult.success) {
-                showPhotoFailure(photoResult.stage);
-                return;
-            }
+        if (!data || (operationId && data.operation_id !== operationId)) throw new Error();
+        if (data.state === "awaiting_photo") {
+            pendingEvidence = data;
+            submitButton.textContent = "Checking evidence...";
+            data = await advanceEvidence(data, selectedPhoto);
         }
-        resetViolationForm();
-        showMessage("Violation saved successfully.", true);
-    } catch (error) {
-        console.error("Unable to complete submission:", error);
-        if (savedViolationId !== null) {
-            showPhotoFailure(photoMetadataPending ? "metadata" : "upload");
+        if (data.state === "completed" && data.record_id) {
+            completeViolationReceipt(data);
+        } else if (data.state === "cancelled") {
+            acknowledgeViolation(data);
+            showToast("This draft was cancelled. No violation was recorded.", "info");
+        } else if (data.state === "awaiting_photo") {
+            pendingEvidence = data;
+            if (formMessage.classList.contains("hidden")) showMessage(
+                "Evidence is still pending. Retry Photo, select the original photo, or resume this draft from Recent submissions.", false);
         } else {
-            showMessage("Unable to complete the save. Check whether the violation was saved before submitting again.", false);
+            throw new Error();
         }
+    } catch (error) {
+        showMessage(error.message?.startsWith("An earlier submission") ? error.message :
+            "Submission could not be confirmed. Your draft is still available. Retry the same details or check Recent submissions.", false);
     } finally {
         isSaving = false;
         updateFormState();
+        refreshViolationReceipts();
     }
 }
 
-function showPhotoFailure(stage) {
-    const detail = stage === "metadata"
-        ? "The photo uploaded, but its details could not be saved. Retry Photo will retry the details using the same uploaded file."
-        : "The photo upload failed. Retry Photo will retry the photo for this existing violation.";
-    showMessage("Violation #" + savedViolationId + " was saved. " + detail, false);
-}
-
 function updateFormState() {
-    const retryMode = savedViolationId !== null;
+    const retryMode = pendingEvidence !== null;
     [studentId, studentName, courseId, yearLevel, violationType, specifyViolation,
         locationInput, caughtBy, dateTime, remarks].forEach(function (field) {
         field.disabled = isSaving || retryMode;
@@ -1371,15 +1157,14 @@ function updateFormState() {
     photoInput.disabled = isSaving;
     removePhotoButton.disabled = isSaving;
     clearButton.disabled = isSaving;
-    clearButton.textContent = retryMode ? "Start New Violation" : "Clear";
+    clearButton.textContent = retryMode ? "Cancel Pending Draft" : "Clear";
     submitButton.disabled = isSaving || (!recordInitReady && !retryMode);
     if (!isSaving) submitButton.textContent = retryMode ? "Retry Photo" : "Save Violation";
 }
 
 function resetViolationForm() {
-    savedViolationId = null;
+    pendingEvidence = null;
     invalidateStudentLookup();
-    clearTimeout(studentNoticeTimer);
     handledStudentIds.clear();
     filledStudentFields.clear();
     studentLookupProfileNote.hidden = true;
@@ -1400,9 +1185,13 @@ function resetViolationForm() {
 
 function clearForm() {
     if (isSaving) return;
-    if (savedViolationId !== null && !window.confirm(
-        "Violation #" + savedViolationId + " is already saved. Start a new violation and abandon this photo retry? The saved violation will remain."
-    )) return;
+    if (pendingEvidence) { cancelViolation(pendingEvidence); return; }
+    try {
+        if (violationSubmission?.pending()) {
+            showMessage("Review or cancel the pending request in Recent submissions before clearing the form.", false);
+            return;
+        }
+    } catch { showMessage("Submission recovery is unavailable in this browser.", false); return; }
     resetViolationForm();
     hideMessage();
 }
@@ -1442,16 +1231,12 @@ photoInput.addEventListener(
         }
 
 
-        if (selectedPhoto !== file) {
-            uploadedPhotoPath = null;
-            photoMetadataPending = false;
-        }
         selectedPhoto =
             file;
 
 
-        if (savedViolationId !== null) {
-            showMessage("Violation #" + savedViolationId + " was saved. Retry Photo will attach the selected photo to this violation.", true);
+        if (pendingEvidence !== null) {
+            showMessage("Use Retry Photo to complete the pending evidence submission.", true);
         } else {
             hideMessage();
         }
@@ -1509,6 +1294,10 @@ async function initialize() {
         if (!await loadUser()) throw new Error("Account unavailable.");
         const [semesterLoaded, coursesLoaded] = await Promise.all([loadActiveSemester(), loadCourses()]);
         if (!semesterLoaded || !coursesLoaded || !courses.length) throw new Error("Required form data unavailable.");
+        violationSubmission = createSubmissionSession("violation", currentUser.id);
+        refreshViolationReceipts = mountSubmissionReceipts(violationForm, "violation", violationSubmission, {
+            busy: () => isSaving, resume: resumeEvidence, cancel: cancelViolation, acknowledge: acknowledgeViolation,
+        });
         recordInitReady = true;
         recordInitReason = "";
         hideMessage();

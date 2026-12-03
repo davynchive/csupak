@@ -1734,16 +1734,14 @@ function generateReport() {
         )
     ) {
 
-        alert(
-            "You do not have permission to generate reports."
-        );
+        showToast("You do not have permission to generate reports.", "error");
 
         return;
     }
 
 
     if (!violationsComplete) {
-        alert("Complete violation data is unavailable. Wait for loading to finish or reload the page before generating a report.");
+        showToast("Complete violation data is unavailable. Wait for loading to finish or reload the page before generating a report.", "warning");
         return;
     }
 
@@ -1823,9 +1821,7 @@ function generateReport() {
 
     if (!reportWindow) {
 
-        alert(
-            "Please allow pop-ups to generate the report."
-        );
+        showToast("Please allow pop-ups to generate the report.", "warning");
 
         return;
     }

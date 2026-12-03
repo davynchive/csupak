@@ -32,12 +32,16 @@ loginForm.addEventListener("submit", async function (event) {
             loginMessage.textContent = loginFailureMessage(profile.error) === "Unable to sign in. Please try again."
                 ? "Signed in, but account information could not be loaded. Please try again."
                 : loginFailureMessage(profile.error);
+            showToast("Account information could not be loaded.", "error");
             return;
         }
         if (!profile.data) throw new Error("Profile unavailable.");
         loginMessage.textContent = "Welcome, " + profile.data.full_name + "!";
         window.location.href = "pages/dashboard.html";
-    } catch (error) { loginMessage.textContent = loginFailureMessage(error); }
+    } catch (error) {
+        loginMessage.textContent = loginFailureMessage(error);
+        showToast("Sign-in failed.", "error");
+    }
     finally {
         loginPending = false;
         button.disabled = disabled;

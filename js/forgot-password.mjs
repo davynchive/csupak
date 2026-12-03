@@ -27,8 +27,10 @@ form.addEventListener("submit", async event => {
     try {
         const client = createRecoveryClient(window.supabase.createClient, supabaseUrl, supabaseKey, "forgot-password");
         status.textContent = await requestOwnPasswordReset(client.auth, input.value, callback);
+        showToast("Check the password recovery instructions below the form.", "info");
     } catch {
         status.textContent = "Password recovery is unavailable right now. Try again later.";
+        showToast("Password recovery is unavailable right now.", "error");
     } finally {
         pending = false;
         input.disabled = submit.disabled = false;

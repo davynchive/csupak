@@ -1972,7 +1972,7 @@ async function updateStatus(complaintId, newStatus, control) {
 
         renderComplaintReport();
 
-        showRecordToast("Updated successfully.", "success");
+        showToast("Updated successfully.", "success");
 
     } catch (_) {
 
@@ -1980,7 +1980,7 @@ async function updateStatus(complaintId, newStatus, control) {
 
         if (control) control.value = previous || "";
 
-        alert("Status change could not be confirmed. Lock and unlock to verify before trying again.");
+        showToast("Status change could not be confirmed. Lock and unlock to verify before trying again.", "error");
 
     } finally {
 
@@ -2299,7 +2299,7 @@ async function saveCallSlip(event) {
             await refreshTrackingCallAvailability(complaintId);
 
             if (isCurrent()) {
-                showRecordToast("Call Slip saved successfully.", "success");
+                showToast("Call Slip saved successfully.", "success");
             }
 
         } catch (error) {
@@ -3325,7 +3325,7 @@ function generateComplaintReport() {
 
     const reportWindow = window.open("", "_blank");
 
-    if (!reportWindow) { alert("Please allow pop-ups to generate the report."); return; }
+    if (!reportWindow) { showToast("Please allow pop-ups to generate the report.", "warning"); return; }
 
     reportWindow.document.write(complaintReportDocument(markup, complaintReportPeriod.value, generated));
 
@@ -3613,7 +3613,7 @@ async function saveComplaintNotes(event) {
 
         renderComplaintReport();
 
-        showRecordToast("Updated successfully.", "success");
+        showToast("Updated successfully.", "success");
 
     } catch (_) {
 

@@ -123,7 +123,8 @@ async function saveMyAccount(event) {
 
         settingsAccount.profile.full_name = result.data;
         accountFullName.value = result.data;
-        showAccountStatus("Your full name was updated.");
+        showAccountStatus("");
+        showToast("Your full name was updated.", "success");
     } catch (error) {
         showAccountSaveError(error);
     } finally {

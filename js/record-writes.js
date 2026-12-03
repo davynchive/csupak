@@ -21,88 +21,9 @@ async function saveRecordVersion(rpc, id, version, changes, validRecord) {
     return data;
 }
 
-const recordToastTypes = {
-    success: { icon: "✓", duration: 4500 },
-    error: { icon: "×", duration: 15000 },
-    warning: { icon: "!", duration: 10000 },
-    info: { icon: "i", duration: 6000 },
-};
-
-function showRecordToast(message, tone = "info") {
-    if (!message) return;
-    const type = Object.hasOwn(recordToastTypes, tone) ? tone : "info";
-    const { icon, duration } = recordToastTypes[type];
-    let stack = document.getElementById("record-toast-stack");
-    if (!stack) {
-        stack = document.createElement("div");
-        stack.id = "record-toast-stack";
-        document.body.append(stack);
-    }
-
-    const toast = document.createElement("div");
-    toast.className = "record-toast";
-    toast.dataset.tone = type;
-    toast.style.setProperty("--toast-duration", `${duration}ms`);
-    const symbol = document.createElement("span");
-    symbol.className = "record-toast-icon";
-    symbol.setAttribute("aria-hidden", "true");
-    symbol.textContent = icon;
-    const text = document.createElement("p");
-    text.setAttribute("role", type === "error" ? "alert" : "status");
-    text.textContent = message;
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "record-toast-close";
-    close.setAttribute("aria-label", "Dismiss notification");
-    close.textContent = "×";
-    const progress = document.createElement("span");
-    progress.className = "record-toast-progress";
-    progress.setAttribute("aria-hidden", "true");
-    toast.append(symbol, text, close, progress);
-
-    let timer;
-    let remaining = duration;
-    let started;
-    let hovered = false;
-    let previousFocus;
-    let closing = false;
-    function dismiss() {
-        if (closing) return;
-        closing = true;
-        clearTimeout(timer);
-        if (toast.contains(document.activeElement) && previousFocus?.isConnected) previousFocus.focus();
-        close.disabled = true;
-        toast.dataset.closing = "true";
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) toast.remove();
-        else setTimeout(() => toast.remove(), 220);
-    }
-    function updateTimer(focused) {
-        if (closing) return;
-        if (hovered || focused) {
-            if (started !== undefined) {
-                clearTimeout(timer);
-                remaining = Math.max(0, remaining - (performance.now() - started));
-                started = undefined;
-            }
-            toast.dataset.paused = "true";
-        } else if (started === undefined) {
-            delete toast.dataset.paused;
-            started = performance.now();
-            timer = setTimeout(dismiss, remaining);
-        }
-    }
-    toast.addEventListener("pointerenter", () => { hovered = true; updateTimer(toast.contains(document.activeElement)); });
-    toast.addEventListener("pointerleave", () => { hovered = false; updateTimer(toast.contains(document.activeElement)); });
-    toast.addEventListener("focusin", event => { previousFocus = event.relatedTarget; updateTimer(true); });
-    toast.addEventListener("focusout", event => updateTimer(toast.contains(event.relatedTarget)));
-    close.addEventListener("click", dismiss);
-    stack.append(toast);
-    updateTimer(false);
-}
-
 function recordWriteFeedback(message, { container = document.body, tone = "info", review, retry } = {}) {
     if (container === document.body && tone !== "conflict" && !review && !retry) {
-        showRecordToast(message, tone);
+        showToast(message, tone);
         return;
     }
     let notice = container.querySelector(":scope > .record-write-feedback");

@@ -21,68 +21,22 @@
 :root:is([data-theme="dark"], .dark:not([data-theme])) .record-write-feedback { background: #17352a; color: #d1fae5; border-color: #5e967d; }
 :root:is([data-theme="dark"], .dark:not([data-theme])) .record-write-feedback:is([data-tone="error"], [data-tone="conflict"]) { background: #422617; color: #ffedd5; border-color: #b87952; }
 
-#record-toast-stack {
-    position: fixed;
-    z-index: 90;
-    inset-block-start: max(1rem, env(safe-area-inset-top));
-    inset-inline: 0;
-    width: min(28rem, calc(100% - 1.5rem));
-    max-height: 55vh;
-    margin-inline: auto;
-    display: grid;
-    align-content: start;
-    gap: .5rem;
-    overflow-y: auto;
-    padding: .25rem;
-    pointer-events: none;
-}
-.record-toast {
-    --toast-accent: #1e40af;
-    --toast-surface: #eff6ff;
-    position: relative;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: start;
-    gap: .65rem;
-    overflow: hidden;
-    padding: .7rem .75rem .85rem;
-    border: 1px solid color-mix(in srgb, var(--toast-accent) 35%, var(--toast-surface));
+.submission-receipts, .submission-cancel-dialog {
+    padding: 1rem;
+    border: 1px solid #94a89b;
     border-radius: .75rem;
-    background: var(--toast-surface);
-    color: var(--toast-accent);
-    box-shadow: 0 3px 12px #0002;
-    font-size: .875rem;
-    pointer-events: auto;
-    animation: record-toast-enter 250ms ease-out both;
+    overflow-wrap: anywhere;
 }
-.record-toast[data-tone="success"] { --toast-accent: #166534; --toast-surface: #f0fdf4; }
-.record-toast[data-tone="error"] { --toast-accent: #991b1b; --toast-surface: #fef2f2; }
-.record-toast[data-tone="warning"] { --toast-accent: #854d0e; --toast-surface: #fefce8; }
-:root:is([data-theme="dark"], .dark:not([data-theme])) .record-toast { --toast-accent: #bfdbfe; --toast-surface: #172a48; }
-:root:is([data-theme="dark"], .dark:not([data-theme])) .record-toast[data-tone="success"] { --toast-accent: #bbf7d0; --toast-surface: #17352a; }
-:root:is([data-theme="dark"], .dark:not([data-theme])) .record-toast[data-tone="error"] { --toast-accent: #fecaca; --toast-surface: #451e24; }
-:root:is([data-theme="dark"], .dark:not([data-theme])) .record-toast[data-tone="warning"] { --toast-accent: #fde68a; --toast-surface: #43321a; }
-.record-toast p { align-self: center; overflow-wrap: anywhere; }
-.record-toast-icon, .record-toast-close { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; font-weight: 700; }
-.record-toast-icon { color: var(--toast-surface); background: var(--toast-accent); border-radius: 50%; }
-.record-toast-close { border-radius: .375rem; font-size: 1.125rem; }
-.record-toast-close:hover { background: color-mix(in srgb, var(--toast-accent) 14%, transparent); }
-.record-toast-close:focus-visible { outline: 2px solid currentColor; }
-.record-toast-progress {
-    position: absolute;
-    inset: auto 0 0;
-    height: 2px;
-    background: currentColor;
-    transform-origin: left;
-    animation: record-toast-countdown var(--toast-duration) linear both;
+.submission-receipts { margin-block-end: 1rem; }
+.submission-receipts summary { cursor: pointer; font-weight: 600; }
+.submission-receipts button, .submission-cancel-dialog button { margin: .4rem .5rem 0 0; }
+.submission-cancel-dialog {
+    margin: auto;
+    width: min(27rem, calc(100% - 2rem));
+    background: #fff;
+    color: #17241c;
+    box-shadow: 0 8px 24px #0004;
 }
-.record-toast[data-paused] .record-toast-progress { animation-play-state: paused; }
-.record-toast[data-closing] { animation: record-toast-exit 220ms ease-in both; pointer-events: none; }
-.record-toast[data-closing] .record-toast-progress { animation-play-state: paused; }
-@keyframes record-toast-enter { from { opacity: 0; transform: translateY(-.65rem); } to { opacity: 1; transform: translateY(0); } }
-@keyframes record-toast-exit { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-.45rem); } }
-@keyframes record-toast-countdown { to { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) {
-    .record-toast, .record-toast[data-closing] { animation: none; }
-    .record-toast-progress { display: none; }
-}
+.submission-cancel-dialog::backdrop { background: #0006; }
+.submission-cancel-dialog h2 { margin-bottom: .4rem; font-weight: 700; }
+:root:is([data-theme="dark"], .dark:not([data-theme])) .submission-cancel-dialog { background: #192822; color: #edf7ef; }
