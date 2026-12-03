@@ -362,7 +362,7 @@ function refreshIncidentSemester() {
     const date = semesters.day(dateTime.value.slice(0, 10));
     const choice = semesters.intake(semesterCalendar, date, currentProfile?.role);
     if (recordInitReady) {
-        const label = choice.term ? choice.term.name + " (" + semesters.status(choice.term) + ")" : "";
+        const label = choice.term ? semesters.label(choice.term) + " (" + semesters.status(choice.term) + ")" : "";
         incidentSemester.textContent = [label, choice.message].filter(Boolean).join(". ");
     }
     lateIntakeFields.hidden = !choice.needsReason;

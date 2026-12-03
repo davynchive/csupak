@@ -64,3 +64,24 @@ test("a linked semester is selected locally and unknown semesters keep the defau
     assert.equal(active.is_active, true);
     assert.equal(model.initializePicker([closed, active], picker, banner, "oswe_admin", "404"), active);
 });
+
+test("formats stored academic years and legacy name prefixes without duplicating the year", () => {
+    assert.equal(model.label({ name: "1st Semester", academic_year: "2026-2027" }), "AY 2026–2027 · 1st Semester");
+    assert.equal(model.label({ name: "2026-2027 2nd Semester", academic_year: "2026-2027" }), "AY 2026–2027 · 2nd Semester");
+    assert.equal(model.label({ name: "AY 2025–2026 · 1st Semester" }), "AY 2025–2026 · 1st Semester");
+    assert.equal(model.label({ name: "1st Semester — SY 2025-2026" }), "AY 2025–2026 · 1st Semester");
+    assert.equal(model.label({ name: "Summer Term", start_date: "2026-05-01" }), "Summer Term");
+});
+
+test("orders options by date and preserves explicit, active, and history defaults by ID", () => {
+    const earlier = { ...closed, id: "99", name: "1st Semester", academic_year: "2025-2026", start_date: "2025-08-01" };
+    const later = { ...active, id: "2", name: "2nd Semester", academic_year: "2026-2027" };
+    const picker = { replaceChildren(...options) { this.options = options; } };
+    const banner = { querySelector: () => ({}) };
+    assert.equal(model.initializePicker([earlier, later], picker, banner, "oswe_admin"), later);
+    assert.deepEqual(picker.options.map(x => [x.value, x.text]), [
+        ["2", "AY 2026–2027 · 2nd Semester (Active)"], ["99", "AY 2025–2026 · 1st Semester"],
+    ]);
+    assert.equal(model.initializePicker([earlier, later], picker, banner, "oswe_admin", "99"), earlier);
+    assert.equal(picker.value, "99");
+});

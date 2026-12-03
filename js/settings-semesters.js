@@ -53,8 +53,8 @@
         const closing = kind === "close";
         byId("semesterConfirmationTitle").textContent = closing ? "Close semester?" : "Activate semester?";
         byId("semesterConfirmationDescription").textContent = closing
-            ? `Close ${term.name}? Existing cases will remain available. Routine intake will pause until another semester is activated.`
-            : `Activate ${term.name}? This makes it the default semester for recording and reporting.`;
+            ? `Close ${semesters.label(term)}? Existing cases will remain available. Routine intake will pause until another semester is activated.`
+            : `Activate ${semesters.label(term)}? This makes it the default semester for recording and reporting.`;
         actionStatus.textContent = "";
         confirm.showModal();
     }
@@ -84,7 +84,7 @@
             if (error || data?.id !== String(term.id) || !data.counts) throw error ?? new Error();
             const timestamp = value => value ? eventDate.format(new Date(value)) : "Not recorded";
             renderDetailsList(byId("semesterDetailsOverview"), [
-                ["Semester", data.name], ["Academic year", data.academic_year],
+                ["Semester", semesters.label(data)],
                 ["Start date", data.start_date], ["End date", data.end_date],
                 ["Status", semesters.status(data)], ["Activated", timestamp(data.activated_at)],
                 ["Activated by", data.activated_by], ["Closed", timestamp(data.closed_at)], ["Closed by", data.closed_by],
@@ -105,10 +105,10 @@
     function render(terms) {
         const otherActive = terms.some(term => term.is_active);
         rows.replaceChildren();
-        for (const term of terms) {
+        for (const term of semesters.newestFirst(terms)) {
             const row = document.createElement("tr");
             const state = semesters.status(term);
-            for (const value of [term.academic_year ?? "—", term.name, term.start_date, term.end_date, state, term.violation_count]) {
+            for (const value of [semesters.label(term), term.start_date, term.end_date, state, term.violation_count]) {
                 const cell = row.insertCell();
                 cell.textContent = value;
             }

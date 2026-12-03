@@ -21,6 +21,34 @@ const semesters = (() => {
     function month(value) { return day(value)?.slice(0, 7) ?? null; }
     function status(term) { return term.is_active ? "Active" : term.closed_at ? "Closed" : "Upcoming"; }
 
+    const storedYearPattern = /^([0-9]{4})\s*[-–—]\s*([0-9]{4})$/;
+    const yearPrefix = /^(?:(?:AY|SY)\s+)?([0-9]{4})\s*[-–—]\s*([0-9]{4})(?:\s*(?:[·:]\s*|[-–—]\s+)|\s+|$)/i;
+    const yearSuffix = /(?:\s+[·:–—-]\s*|\s+)(?:(?:AY|SY)\s+)?([0-9]{4})\s*[-–—]\s*([0-9]{4})$/i;
+
+    function academicYear(term) {
+        const name = term.name?.trim() ?? "";
+        const year = storedYearPattern.exec(term.academic_year?.trim() ?? "") ?? yearPrefix.exec(name) ?? yearSuffix.exec(name);
+        return year ? year[1] + "–" + year[2] : null;
+    }
+
+    function label(term) {
+        const year = academicYear(term);
+        const name = term.name?.trim() ?? "";
+        const embedded = yearPrefix.exec(name) ?? yearSuffix.exec(name);
+        const title = embedded && embedded[1] + "–" + embedded[2] === year ? name.replace(embedded[0], "").trim() : name;
+        return year ? "AY " + year + " · " + (title || "Semester") : title || "Unnamed semester";
+    }
+
+    function newestFirst(terms) {
+        return [...terms].sort((a, b) => (b.start_date ?? "").localeCompare(a.start_date ?? "") ||
+            (b.end_date ?? "").localeCompare(a.end_date ?? "") ||
+            String(b.id).length - String(a.id).length || String(b.id).localeCompare(String(a.id)));
+    }
+
+    function option(term) {
+        return new Option(label(term) + (term.is_active ? " (Active)" : ""), String(term.id));
+    }
+
     async function load() {
         const { data, error } = await supabaseClient.from("semesters")
             .select("id,name,academic_year,start_date,end_date,is_active,closed_at")
@@ -35,10 +63,11 @@ const semesters = (() => {
     }
 
     function initializePicker(calendar, picker, banner, role, semesterId) {
-        const active = calendar.find(term => term.is_active);
-        const requested = calendar.find(term => String(term.id) === semesterId);
-        const selected = requested ?? active ?? calendar.find(term => term.closed_at) ?? calendar[0];
-        picker.replaceChildren(...calendar.map(term => new Option(`${term.name} · ${status(term)}`, String(term.id))));
+        const ordered = newestFirst(calendar);
+        const active = ordered.find(term => term.is_active);
+        const requested = ordered.find(term => String(term.id) === semesterId);
+        const selected = requested ?? active ?? ordered.find(term => term.closed_at) ?? ordered[0];
+        picker.replaceChildren(...ordered.map(option));
         picker.value = selected ? String(selected.id) : "";
         picker.disabled = !selected;
         banner.hidden = Boolean(active);
@@ -84,5 +113,5 @@ const semesters = (() => {
             { term, message: "Only OSWE administrators can record a late incident in a closed semester." };
     }
 
-    return { day, month, status, load, readReportSelection, initializePicker, applicableMonths, populateMonths, forPeriod, intake };
+    return { day, month, status, academicYear, label, newestFirst, option, load, readReportSelection, initializePicker, applicableMonths, populateMonths, forPeriod, intake };
 })();

@@ -204,6 +204,7 @@ try {
         'js/password-recovery-flow.mjs', 'js/reset-password.mjs', 'pages/reset-password.html', 'src/output.css',
         'js/record-writes.js', 'js/record-submissions.js', 'css/record-writes.css',
         'js/notifications.js', 'css/notifications.css',
+        'css/app-ui.css',
         'js/semesters.js', 'js/settings-semesters.js', 'css/semesters.css',
         'js/interview-tracking.js', 'css/interview-tracking.css',
         'js/user-management.mjs', 'js/user-management-model.mjs', 'css/user-management.css'

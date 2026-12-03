@@ -16,10 +16,11 @@
         href="../src/output.css"
     >
     <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/app-ui.css">
 </head>
 
 
-<body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
+<body class="app-page app-shell min-h-screen bg-[#F4F5F3] text-[#1F2933]">
 
 
     <!-- =====================================================
@@ -43,7 +44,7 @@
         </div>
 
 
-        <nav class="flex-1 px-3 py-5">
+        <nav aria-label="Main navigation" class="flex-1 px-3 py-5">
 
             <a
                 href="dashboard.html"
@@ -69,7 +70,7 @@
             </a>
 
 
-            <a
+            <a aria-current="page"
                 href="history.html"
                 class="mb-1 flex items-center rounded-lg bg-white/15 px-4 py-2.5 text-sm font-semibold"
             >
@@ -399,7 +400,7 @@
                 >
 
                     <div
-                        class="flex flex-col gap-4 border-b border-gray-100 px-6 py-5 sm:flex-row sm:items-end sm:justify-between"
+                        class="app-semester-heading flex flex-col gap-4 border-b border-gray-100 px-6 py-5 sm:flex-row sm:items-end sm:justify-between"
                     >
 
                         <div>
@@ -430,7 +431,7 @@
 
                             <select
                                 id="semesterFilter"
-                                class="min-w-52 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
+                                class="app-semester-select rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
                             >
 
                                 <option value="">
@@ -461,7 +462,7 @@
 
 
     <div id="historyEvidenceModal" role="dialog" aria-modal="true" aria-labelledby="historyEvidenceTitle"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+        class="app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
         <div class="w-full max-w-3xl overflow-auto rounded-2xl bg-white p-5 shadow-xl" style="max-height:90vh">
             <div class="mb-4 flex items-center justify-between gap-4">
                 <h3 id="historyEvidenceTitle" class="text-lg font-bold text-[#006B21]">Evidence Photo</h3>
@@ -484,6 +485,7 @@
     <script src="../js/notifications.js"></script>
     <script src="../js/supabase.js"></script>
     <script src="../js/auth.js"></script>
+    <script src="../js/semesters.js"></script>
     <script src="../js/history.js"></script>
 
 </body>

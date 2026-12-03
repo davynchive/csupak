@@ -106,10 +106,3 @@
 .student-lookup-preview dt { color: var(--um-muted); }
 .student-lookup-preview dd { overflow-wrap: anywhere; font-weight: 600; }
 .student-lookup-actions { justify-content: flex-end; }
-@media (prefers-reduced-motion: no-preference) {
-    .student-lookup-dialog[open] { animation: student-lookup-enter 160ms ease-out both; }
-    @keyframes student-lookup-enter {
-        from { opacity: 0; transform: translateY(.35rem) scale(.985); }
-        to { opacity: 1; transform: none; }
-    }
-}

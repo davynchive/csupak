@@ -706,9 +706,7 @@ function renderCallSlips() {
         updateSummary();
         callSlipRecords.innerHTML = "";
         const message = document.createElement("p");
-        message.className = callSlipsLoadError
-            ? "rounded-xl bg-red-50 px-4 py-10 text-center text-sm text-red-600"
-            : "rounded-xl bg-gray-50 px-4 py-10 text-center text-sm text-gray-500";
+        message.className = "app-feedback text-center";
         message.textContent = callSlipsLoadError || (callSlipsLoading
             ? "Loading Call Slips..." : "Call Slip records are not loaded.");
         if (callSlipsLoadError) message.setAttribute("role", "alert");
@@ -727,7 +725,7 @@ function renderCallSlips() {
         currentCallSlipPage = 1;
 
         callSlipRecords.innerHTML =
-            "<div class=\"rounded-xl bg-gray-50 px-4 py-10 text-center\">" +
+            "<div class=\"app-feedback text-center\">" +
                 "<p class=\"text-sm text-gray-500\">" +
                     "No complaints match the current filters." +
                 "</p>" +
@@ -775,7 +773,7 @@ function queueCallSlipSearch() {
 
 function renderCallSlipPagination(totalGroups, pageCount, start) {
     const controls = document.createElement("div");
-    controls.className = "mt-4 flex flex-wrap items-center justify-between gap-3";
+    controls.className = "app-pagination";
     controls.setAttribute("aria-label", "Call Slip pagination");
     const label = document.createElement("p");
     label.className = "text-sm text-gray-600";

@@ -846,9 +846,7 @@ function renderViolations() {
         recordCount.textContent = "Unavailable";
         violationRecords.innerHTML = "";
         const message = document.createElement("div");
-        message.className = violationsLoadError
-            ? "rounded-xl bg-red-50 px-4 py-10 text-center text-sm text-red-600"
-            : "rounded-xl bg-gray-50 px-4 py-10 text-center text-sm text-gray-500";
+        message.className = "app-feedback text-center";
         if (violationsLoadError) message.setAttribute("role", "alert");
         message.textContent = violationsLoadError || (violationsLoading
             ? "Loading violation records..." : "Violation records are not loaded.");
@@ -884,7 +882,7 @@ function renderViolations() {
     ) {
 
         violationRecords.innerHTML =
-            "<div class=\"rounded-xl bg-gray-50 px-4 py-10 text-center\">" +
+            "<div class=\"app-feedback text-center\">" +
                 "<p class=\"text-sm text-gray-500\">" +
                     "No violation records found." +
                 "</p>" +
@@ -936,7 +934,7 @@ function resetViolationPage() {
 
 function renderViolationPagination(total, pageCount, start) {
     const controls = document.createElement("div");
-    controls.className = "mt-4 flex flex-wrap items-center justify-between gap-3";
+    controls.className = "app-pagination";
     controls.setAttribute("aria-label", "Violation pagination");
     const label = document.createElement("p");
     label.className = "text-sm text-gray-600";

@@ -125,7 +125,10 @@ function confirmSubmissionCancellation(kind, onConfirm) {
     keep.autofocus = true;
     const discard = submissionActionButton("Cancel submission", () => { dialog.close(); void onConfirm(); });
     dialog.append(title, text, keep, discard);
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.addEventListener("close", async () => {
+        await Promise.allSettled(dialog.getAnimations().map(animation => animation.finished));
+        dialog.remove();
+    }, { once: true });
     document.body.append(dialog);
     dialog.showModal();
 }

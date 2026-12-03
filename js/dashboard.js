@@ -441,8 +441,8 @@ function hideElement(element) {
 async function refreshDashboardSemester(preferredPeriod) {
     semesterPicker.disabled = true;
     const term = selectedSemester;
-    document.getElementById("dashboardAcademicYear").textContent = term?.academic_year || "";
-    reportSemesterName.textContent = term ? term.name + " (" + semesters.status(term) + ")" : "No semesters configured";
+    document.getElementById("dashboardAcademicYear").textContent = term ? semesters.academicYear(term) ?? "Unavailable" : "";
+    reportSemesterName.textContent = term ? semesters.label(term) + " (" + semesters.status(term) + ")" : "No semesters configured";
     try {
         await loadViolations(preferredPeriod);
         showPageStatus("");
@@ -548,7 +548,7 @@ function renderDashboard() {
         if (violationsLoadError) {
             if (!violationsErrorMessage) {
                 violationsErrorMessage = document.createElement("div");
-                violationsErrorMessage.className = "mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700";
+                violationsErrorMessage.className = "app-feedback mt-4";
                 violationsErrorMessage.setAttribute("role", "alert");
                 welcomeMessage.insertAdjacentElement("afterend", violationsErrorMessage);
             }
@@ -1057,7 +1057,7 @@ function renderRecentRecords() {
     ) {
 
         recentRecords.innerHTML =
-            "<div class=\"rounded-xl bg-gray-50 px-4 py-8 text-center\">" +
+            "<div class=\"app-feedback text-center\">" +
                 "<p class=\"text-sm text-gray-500\">" +
                     "No violation records for this reporting period." +
                 "</p>" +
@@ -1521,7 +1521,7 @@ function generateReport() {
             : "Selected Period";
 
 
-    const semesterName = selectedSemester.name + " (" + semesters.status(selectedSemester) + ")";
+    const semesterName = semesters.label(selectedSemester) + " (" + semesters.status(selectedSemester) + ")";
 
 
     /*

@@ -24,10 +24,11 @@
     </style>
     <link rel="stylesheet" href="../css/notifications.css">
     <link rel="stylesheet" href="../css/semesters.css">
+    <link rel="stylesheet" href="../css/app-ui.css">
 </head>
 
 
-<body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
+<body class="app-page app-shell min-h-screen bg-[#F4F5F3] text-[#1F2933]">
 
 
     <!-- =====================================================
@@ -51,9 +52,9 @@
         </div>
 
 
-        <nav class="flex-1 px-3 py-5">
+        <nav aria-label="Main navigation" class="flex-1 px-3 py-5">
 
-            <a
+            <a aria-current="page"
                 href="dashboard.html"
                 class="mb-1 flex items-center rounded-lg bg-white/15 px-4 py-2.5 text-sm font-semibold"
             >
@@ -199,7 +200,7 @@
                 <a href="settings.html#semesters" hidden>Manage semesters</a>
             </p>
             <div class="semester-controls">
-                <label>Semester <select id="reportSemester" disabled></select></label>
+                <label>Semester <select id="reportSemester" class="app-semester-select" disabled></select></label>
                 <label>Reporting period <select id="reportMonth" disabled></select></label>
             </div>
 
@@ -546,8 +547,8 @@
     ====================================================== -->
 
     <div
-        id="collegeModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
+        id="collegeModal" role="dialog" aria-modal="true" aria-labelledby="modalCollegeName" data-keyboard-dialog
+        class="app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
     >
 
         <div
@@ -582,7 +583,7 @@
 
 
                 <button
-                    id="closeCollegeModal"
+                    id="closeCollegeModal" data-dialog-close aria-label="Close dialog"
                     type="button"
                     class="text-xl text-gray-400 hover:text-gray-700"
                 >

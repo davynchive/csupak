@@ -1327,7 +1327,7 @@ function renderComplaints() {
 
     if (complaintPageLoading || complaintsLoadError || !allComplaints.length) {
         const message = document.createElement("p");
-        message.className = "rounded-2xl bg-white p-8 text-center text-sm text-gray-600 shadow-sm";
+        message.className = "app-feedback text-center";
         message.setAttribute("role", complaintsLoadError ? "alert" : "status");
         message.textContent = complaintsLoadError || (complaintPageLoading ? "Loading complaints..." : "No complaint records found.");
         if (complaintsLoadError) {
@@ -1366,7 +1366,7 @@ function renderComplaintPagination(total, pageCount) {
 
     const controls = document.createElement("div");
 
-    controls.className = "mt-4 flex flex-wrap items-center justify-between gap-3";
+    controls.className = "app-pagination";
 
     controls.setAttribute("aria-label", "Complaint pagination");
 

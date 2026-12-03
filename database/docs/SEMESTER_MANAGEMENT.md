@@ -8,6 +8,8 @@ The intake RPC assigns a term from the incident timestamp's Asia/Manila date. A 
 
 Dashboard and Violation Management can select a term and view its entire period or one month. Current month is selected when applicable to the active term. Historical selections default to the entire term. The report, charts, and records use the same selection, and exported reports label both the term and period. Complaint reporting continues to use the complaint's reported date. When there is no active term, the most recent closed term is the default when available.
 
+Semester labels use the stored academic year and name, for example `AY 2026–2027 · 1st Semester`. A year already present in a legacy name is shown once. If neither field contains an academic year, the stored name is displayed without an inferred year. Filters sort terms newest first by start date, identify the active option, and continue to use semester IDs.
+
 ## Preflight and cutover
 
 1. Run [verify_semester_management.sql](verify_semester_management.sql) before applying anything. Resolve invalid or overlapping term dates, multiple active terms, any legacy inactive terms requiring lifecycle review, and outstanding photo drafts explicitly. Save the assignment counts for comparison. The diagnostic reports existing assignment mismatches and no migration reassigns them.

@@ -8,8 +8,9 @@
     <link rel="stylesheet" href="../css/user-management.css">
     <link rel="stylesheet" href="../css/notifications.css">
     <link rel="stylesheet" href="../css/semesters.css">
+    <link rel="stylesheet" href="../css/app-ui.css">
 </head>
-<body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
+<body class="app-page app-shell min-h-screen bg-[#F4F5F3] text-[#1F2933]">
     <aside class="flex flex-col bg-[#006B21] text-white md:fixed md:inset-y-0 md:left-0 md:w-56">
         <div class="border-b border-white/15 px-6 py-5">
             <h1 class="text-2xl font-extrabold tracking-tight">CSUPAK</h1>
@@ -41,7 +42,7 @@
         </header>
 
         <div class="px-4 py-7 sm:px-8">
-            <p id="pageReliabilityStatus" role="status" class="mb-7 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">Loading settings…</p>
+            <p id="pageReliabilityStatus" role="status" class="app-feedback mb-7 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">Loading settings…</p>
 
             <div class="grid grid-cols-1 items-start gap-7 lg:auto-cols-fr lg:grid-flow-col">
                 <section id="personalSettings" aria-labelledby="personalSettingsTitle" hidden>
@@ -330,9 +331,9 @@
             <button id="refreshSemesters" type="button" class="um-button">Refresh</button>
             <button id="newSemester" type="button" class="um-button um-primary" disabled>New semester</button>
         </div>
-        <div id="semesterTable" class="semester-table-scroll" hidden>
+        <div id="semesterTable" class="semester-table-scroll" role="region" aria-label="Semester records" tabindex="0" hidden>
             <table class="semester-table">
-                <thead><tr><th scope="col">Academic year</th><th scope="col">Semester</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Violations</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Semester</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Violations</th><th scope="col">Actions</th></tr></thead>
                 <tbody id="semesterRows"></tbody>
             </table>
         </div>
