@@ -347,6 +347,7 @@ const fullDetailsContent = document.getElementById("fullDetailsContent");
 const closeFullDetailsModal = document.getElementById("closeFullDetailsModal");
 
 let selectedDetailsComplaint = null;
+let linkedComplaintId = interviewTracking.linkedComplaint(location.search);
 
 let detailsViewToken = 0;
 
@@ -437,6 +438,7 @@ function openFullDetails(complaint, trigger) {
     closeFullDetails(false);
 
     selectedDetailsComplaint = loadedComplaint;
+    document.getElementById("fullDetailsTitle").textContent = "Complaint #" + loadedComplaint.id + " Details";
 
     detailsReturnFocus = trigger;
 
@@ -484,6 +486,12 @@ function openFullDetails(complaint, trigger) {
 
     }
 
+    const link = document.createElement("a");
+    link.className = "interview-link";
+    link.href = interviewTracking.caseUrl("call-slips.html", loadedComplaint.id);
+    link.textContent = "View Call Slips";
+    fullDetailsContent.appendChild(link);
+
     renderFullDetailsProgressNotes(loadedComplaint);
 
     fullDetailsModal.classList.remove("hidden");
@@ -526,7 +534,7 @@ document.addEventListener("keydown", event => {
 
         event.preventDefault();
 
-        const controls = [closeFullDetailsModal, fullDetailsContent, ...fullDetailsContent.querySelectorAll("button:not(:disabled)")];
+        const controls = [closeFullDetailsModal, fullDetailsContent, ...fullDetailsContent.querySelectorAll("button:not(:disabled), a[href]")];
 
         const index = controls.indexOf(document.activeElement);
 
@@ -1218,7 +1226,15 @@ async function unlockComplaints(event) {
 
             renderComplaints();
 
-            if (complaintsComplete && currentPasskey) void loadComplaintReportSources();
+            if (complaintsComplete && currentPasskey) {
+                if (linkedComplaintId) {
+                    const linked = allComplaints.find(item => String(item.id) === linkedComplaintId);
+                    linkedComplaintId = null;
+                    if (linked) openFullDetails(linked, lockButton);
+                    else showToast("The linked complaint is unavailable.", "warning");
+                }
+                void loadComplaintReportSources();
+            }
 
         }
 

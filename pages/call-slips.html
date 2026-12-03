@@ -17,6 +17,7 @@
     >
     <link rel="stylesheet" href="../css/record-writes.css">
     <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/interview-tracking.css">
 </head>
 
 
@@ -311,11 +312,11 @@
 
             <!-- FILTERS -->
             <section
-                class="mb-6 rounded-2xl bg-white p-5 shadow-sm"
+                class="interview-surface mb-6 rounded-2xl bg-white p-5 shadow-sm"
             >
 
                 <div
-                    class="grid grid-cols-1 gap-4 md:grid-cols-3"
+                    class="interview-filters"
                 >
 
 
@@ -332,13 +333,23 @@
                         <input
                             id="searchInput"
                             type="text"
-                            placeholder="Student name, course, remarks..."
+                            placeholder="Person, complaint number, course, remarks..."
                             class="w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
                         >
 
                     </div>
 
 
+
+                    <div>
+                        <label for="interviewWorkflow" class="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-500">Interview Queue</label>
+                        <select id="interviewWorkflow" class="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm">
+                            <option value="">All Cases</option>
+                            <option value="first">Needs First Call</option>
+                            <option value="upcoming">Upcoming Interviews</option>
+                            <option value="overdue">Overdue Interviews</option>
+                        </select>
+                    </div>
 
                     <!-- STATUS FILTER -->
                     <div>
@@ -352,7 +363,7 @@
 
                         <select
                             id="statusFilter"
-                            class="w-80 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
+                            class="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
                         >
 
                             <option value="">
@@ -422,9 +433,14 @@
 
 
 
+            <div id="linkedComplaintFilter" class="interview-scope" hidden>
+                <span></span>
+                <button type="button" class="interview-link">Show all cases</button>
+            </div>
+
             <!-- RECORDS -->
             <section
-                class="rounded-2xl bg-white shadow-sm"
+                class="interview-surface rounded-2xl bg-white shadow-sm"
             >
 
                 <div
@@ -442,7 +458,7 @@
                         <p
                             class="mt-1 text-sm text-gray-500"
                         >
-                            Calls are grouped by their related complaint.
+                            Calls are grouped by complaint. Interview queues use the latest call and Philippine time.
                         </p>
 
                     </div>
@@ -681,6 +697,7 @@
     ></script>
 
     <script src="../js/record-writes.js"></script>
+    <script src="../js/interview-tracking.js"></script>
     <script
         src="../js/call-slips.js"
     ></script>

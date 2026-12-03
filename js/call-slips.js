@@ -65,6 +65,10 @@ const callNumberFilter =
         "callNumberFilter"
     );
 
+const interviewWorkflow = document.getElementById("interviewWorkflow");
+const linkedComplaintFilter = document.getElementById("linkedComplaintFilter");
+let linkedComplaintId = interviewTracking.linkedComplaint(location.search);
+
 const refreshButton =
     document.getElementById(
         "refreshButton"
@@ -664,7 +668,7 @@ async function loadCallSlips() {
    SUMMARY
 ===================================================== */
 
-function updateSummary(records = getFilteredCallSlips()) {
+function updateSummary(records = []) {
     if (callSlipsLoading || !callSlipsComplete) {
         [totalCalls, showCount, rescheduleCount, noShowCount].forEach(function (element) {
             element.textContent = callSlipsLoading ? "Loading..." : "Unavailable";
@@ -725,126 +729,6 @@ function updateSummary(records = getFilteredCallSlips()) {
 }
 
 
-/* =====================================================
-   FILTER CALL SLIPS
-===================================================== */
-
-function getFilteredCallSlips() {
-
-    let records =
-        allCallSlips.slice();
-
-
-    const search =
-        searchInput.value
-            .trim()
-            .toLowerCase();
-
-
-    if (search) {
-
-        records =
-            records.filter(
-                function (item) {
-
-                    const text =
-                        (
-                            String(
-                                item.student_name ||
-                                ""
-                            ) +
-                            " " +
-                            String(
-                                item.course_year ||
-                                ""
-                            ) +
-                            " " +
-                            String(
-                                item.remarks ||
-                                ""
-                            ) +
-                            " " +
-                            String(
-                                item.received_by ||
-                                ""
-                            ) +
-                            " " +
-                            String(
-                                item.complaint_id ||
-                                ""
-                            )
-                        ).toLowerCase();
-
-
-                    return text.includes(
-                        search
-                    );
-                }
-            );
-    }
-
-
-    const selectedStatus =
-        statusFilter.value;
-
-
-    if (selectedStatus) {
-
-        records =
-            records.filter(
-                function (item) {
-
-                    if (
-                        selectedStatus ===
-                        "Pending"
-                    ) {
-
-                        return (
-                            !item.interview_status
-                        );
-                    }
-
-
-                    return (
-                        item.interview_status ===
-                        selectedStatus
-                    );
-                }
-            );
-    }
-
-
-    const selectedCallNumber =
-        callNumberFilter.value;
-
-
-    if (selectedCallNumber) {
-
-        records =
-            records.filter(
-                function (item) {
-
-                    return (
-                        Number(
-                            item.call_number
-                        ) ===
-                        Number(
-                            selectedCallNumber
-                        )
-                    );
-                }
-            );
-    }
-
-
-    return records;
-}
-
-
-/* =====================================================
-   GROUP BY COMPLAINT
-===================================================== */
-
 function interviewId(value) {
     if (typeof value === "number" && (!Number.isSafeInteger(value) || value <= 0)) throw new Error("Unsafe record ID.");
     if (!["string", "number"].includes(typeof value) || !/^[1-9]\d*$/.test(String(value))) throw new Error("Invalid record ID.");
@@ -902,14 +786,6 @@ function nextInterviewCall(group) {
     return [1, 2, 3].find(number => !group.calls.some(call => Number(call.call_number) === number));
 }
 
-function filteredInterviewGroups(records) {
-    const ids = new Set(records.map(call => String(call.id)));
-    const search = searchInput.value.trim().toLowerCase();
-    return Array.from(complaintGroups.values()).map(group => ({...group, calls: group.calls.filter(call => ids.has(String(call.id)))}))
-        .filter(group => group.calls.length || (!complaintGroups.get(group.complaintId).calls.length && !statusFilter.value && !callNumberFilter.value && (!search || group.complaintId.includes(search))))
-        .sort((a,b) => a.complaintId.length === b.complaintId.length ? (a.complaintId < b.complaintId ? 1 : a.complaintId > b.complaintId ? -1 : 0) : b.complaintId.length - a.complaintId.length);
-}
-
 /* =====================================================
    RENDER CALL SLIPS
 ===================================================== */
@@ -929,17 +805,14 @@ function renderCallSlips() {
         return;
     }
 
-    const records =
-        getFilteredCallSlips();
+    const now = Date.now();
+    const visibleGroups = interviewTracking.filterGroups(complaintGroups.values(), {
+        query: searchInput.value, status: statusFilter.value, callNumber: callNumberFilter.value,
+        workflow: interviewWorkflow.value, linked: linkedComplaintId,
+    }, now);
+    updateSummary(visibleGroups.flatMap(group => group.calls));
+    callSlipRecords.replaceChildren();
 
-    updateSummary(records);
-
-
-    callSlipRecords.innerHTML =
-        "";
-
-
-    const visibleGroups = filteredInterviewGroups(records);
     if (!visibleGroups.length) {
         currentCallSlipPage = 1;
 
@@ -955,9 +828,6 @@ function renderCallSlips() {
     }
 
 
-    const groups = Object.fromEntries(visibleGroups.map(group => [group.complaintId, group.calls]));
-    const complaintIds = visibleGroups.map(group => group.complaintId);
-
     const wrapper =
         document.createElement(
             "div"
@@ -968,34 +838,14 @@ function renderCallSlips() {
         "space-y-5";
 
 
-    const pageCount = Math.max(1, Math.ceil(complaintIds.length / CALL_SLIP_GROUP_PAGE_SIZE));
+    const pageCount = Math.max(1, Math.ceil(visibleGroups.length / CALL_SLIP_GROUP_PAGE_SIZE));
     currentCallSlipPage = Math.min(Math.max(1, currentCallSlipPage), pageCount);
     const start = (currentCallSlipPage - 1) * CALL_SLIP_GROUP_PAGE_SIZE;
-    const pageComplaintIds = complaintIds.slice(start, start + CALL_SLIP_GROUP_PAGE_SIZE);
-
-    pageComplaintIds.forEach(
-        function (complaintId) {
-
-            const group =
-                createComplaintGroup(
-                    complaintId,
-                    groups[
-                        complaintId
-                    ]
-                );
-
-
-            wrapper.appendChild(
-                group
-            );
-        }
-    );
-
-
-    callSlipRecords.appendChild(
-        wrapper
-    );
-    renderCallSlipPagination(complaintIds.length, pageCount, start);
+    for (const entry of visibleGroups.slice(start, start + CALL_SLIP_GROUP_PAGE_SIZE)) {
+        wrapper.append(createComplaintGroup(entry, now));
+    }
+    callSlipRecords.append(wrapper);
+    renderCallSlipPagination(visibleGroups.length, pageCount, start);
 }
 
 
@@ -1037,10 +887,15 @@ function renderCallSlipPagination(totalGroups, pageCount, start) {
    COMPLAINT GROUP
 ===================================================== */
 
-function createComplaintGroup(
-    complaintId,
-    calls
-) {
+function caseBadge(state) {
+    const badge = document.createElement("span");
+    badge.className = "interview-badge";
+    badge.dataset.state = state;
+    badge.textContent = interviewTracking.labels[state];
+    return badge;
+}
+
+function createComplaintGroup({ complaintId, calls, state, needsFirst }, now) {
 
     const group =
         document.createElement(
@@ -1049,7 +904,7 @@ function createComplaintGroup(
 
 
     group.className =
-        "overflow-hidden rounded-xl border border-gray-200";
+        "interview-group overflow-hidden rounded-xl border border-gray-200";
 
 
     const header =
@@ -1059,7 +914,7 @@ function createComplaintGroup(
 
 
     header.className =
-        "flex flex-col gap-2 bg-[#F3F7F3] px-5 py-4 md:flex-row md:items-center md:justify-between";
+        "interview-group-heading flex flex-col gap-2 bg-[#F3F7F3] px-5 py-4 md:flex-row md:items-center md:justify-between";
 
 
     const left =
@@ -1115,7 +970,7 @@ function createComplaintGroup(
 
 
     count.className =
-        "rounded-full bg-white px-3 py-1 text-xs font-bold text-[#006B21]";
+        "interview-count rounded-full bg-white px-3 py-1 text-xs font-bold text-[#006B21]";
 
 
     count.textContent =
@@ -1132,9 +987,11 @@ function createComplaintGroup(
     );
 
 
-    header.appendChild(
-        count
-    );
+    const indicators = document.createElement("div");
+    indicators.className = "interview-indicators";
+    indicators.append(count, caseBadge(state));
+    if (needsFirst && state !== "first") indicators.append(caseBadge("first"));
+    header.append(indicators);
 
 
     group.appendChild(
@@ -1152,32 +1009,7 @@ function createComplaintGroup(
         "divide-y divide-gray-100";
 
 
-    calls.sort(
-        function (a, b) {
-
-            return (
-                Number(
-                    a.call_number
-                ) -
-                Number(
-                    b.call_number
-                )
-            );
-        }
-    );
-
-
-    calls.forEach(
-        function (call) {
-
-            callContainer.appendChild(
-                createCallRow(
-                    call
-                )
-            );
-        }
-    );
-
+    for (const call of calls) callContainer.append(createCallRow(call, now));
 
     const canonical = complaintGroups.get(complaintId);
     if (!canonical.calls.length) {
@@ -1187,12 +1019,12 @@ function createComplaintGroup(
         callContainer.appendChild(empty);
     }
     const actions = document.createElement("div");
-    actions.className = "p-5";
+    actions.className = "interview-actions p-5";
     const next = nextInterviewCall(canonical);
     if (next) {
         const add = document.createElement("button");
         add.type = "button";
-        add.className = "rounded-lg bg-[#F5C400] px-4 py-2.5 text-sm font-semibold text-gray-900";
+        add.className = "interview-add rounded-lg bg-[#F5C400] px-4 py-2.5 text-sm font-semibold text-gray-900";
         add.textContent = "Add " + getCallNumberLabel(next);
         add.disabled = interviewSaving;
         add.addEventListener("click", () => openInterviewCall(complaintId, add));
@@ -1200,6 +1032,13 @@ function createComplaintGroup(
     } else {
         actions.className += " text-sm text-gray-500";
         actions.textContent = "All calls recorded.";
+    }
+    if (currentProfile?.role === "oswe_admin") {
+        const details = document.createElement("a");
+        details.className = "interview-link";
+        details.href = interviewTracking.caseUrl("complaint-tracking.html", complaintId);
+        details.textContent = "View Complaint Details";
+        actions.append(details);
     }
     callContainer.appendChild(actions);
 
@@ -1216,9 +1055,7 @@ function createComplaintGroup(
    CALL ROW
 ===================================================== */
 
-function createCallRow(
-    call
-) {
+function createCallRow(call, now) {
 
     const row =
         document.createElement(
@@ -1307,7 +1144,7 @@ function createCallRow(
     historyButton.className = "rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-semibold text-[#006B21] hover:bg-green-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2";
     historyButton.textContent = "Status History";
     historyButton.addEventListener("click", () => openCallHistory(call, historyButton));
-    callTitle.appendChild(historyButton);
+    callTitle.append(historyButton, caseBadge(interviewTracking.callState(call, now)));
 
     left.appendChild(
         callTitle
@@ -1906,6 +1743,25 @@ callNumberFilter.addEventListener(
     resetCallSlipPage
 );
 
+
+function updateWorkflowFilter() {
+    const firstCall = interviewWorkflow.value === "first";
+    statusFilter.disabled = callNumberFilter.disabled = firstCall;
+    resetCallSlipPage();
+}
+interviewWorkflow.addEventListener("change", updateWorkflowFilter);
+
+linkedComplaintFilter.hidden = !linkedComplaintId;
+linkedComplaintFilter.querySelector("span").textContent = linkedComplaintId ? "Showing Complaint #" + linkedComplaintId : "";
+linkedComplaintFilter.querySelector("button").addEventListener("click", () => {
+    linkedComplaintId = null;
+    const url = new URL(location.href);
+    url.searchParams.delete("complaint");
+    history.replaceState(null, "", url);
+    linkedComplaintFilter.hidden = true;
+    searchInput.focus();
+    resetCallSlipPage();
+});
 
 refreshButton.addEventListener(
     "click",
