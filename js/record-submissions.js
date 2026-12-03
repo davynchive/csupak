@@ -18,7 +18,7 @@ function createSubmissionSession(kind, actorId) {
         const reserve = () => {
             const current = pending();
             if (current) {
-                if (current.hash !== hash) throw new Error("An earlier submission is unresolved. Check Recent submissions before changing its details.");
+                if (current.hash !== hash) throw new Error("An earlier submission is unresolved. Check Submission recovery before changing its details.");
                 return current.id;
             }
             const id = crypto.randomUUID();
@@ -50,34 +50,56 @@ function submissionActionButton(label, action) {
     return button;
 }
 
-function mountSubmissionReceipts(form, kind, session, { resume, cancel, acknowledge, busy = () => false } = {}) {
-    const panel = document.createElement("details");
-    panel.className = "submission-receipts";
-    const title = document.createElement("summary");
-    title.className = "cursor-pointer font-semibold";
-    title.textContent = "Recent submissions";
+function mountSubmissionRecovery(form, kind, session, { resume, cancel, acknowledge, busy = () => false } = {}) {
+    const panel = document.createElement("section");
+    panel.className = "submission-recovery";
+    panel.hidden = true;
+    const title = document.createElement("h2");
+    title.id = "submission-recovery-title";
+    title.className = "font-semibold";
+    title.textContent = "Submission recovery";
+    panel.setAttribute("aria-labelledby", title.id);
     const output = document.createElement("div");
-    output.className = "mt-3 space-y-2";
+    output.className = "mt-2 space-y-2";
     output.setAttribute("aria-live", "polite");
-    let loading = false;
+    const check = submissionActionButton("Check outcome", refresh);
+    let revision = 0;
+    let displayedOperation;
+
     async function refresh() {
-        if (loading) return;
-        loading = true;
+        const request = ++revision;
+        let pending;
         try {
-            const pending = session.pending();
-            const result = await supabaseClient.rpc("list_my_record_submissions", { p_kind: kind });
-            if (result.error || !Array.isArray(result.data)) throw new Error();
-            const rows = result.data.slice();
-            if (pending && !rows.some(row => row.operation_id === pending.id)) {
-                const lookup = await supabaseClient.rpc("list_my_record_submissions", { p_kind: kind, p_operation_id: pending.id });
-                if (lookup.error || !Array.isArray(lookup.data)) throw new Error();
-                rows.unshift(...lookup.data);
+            pending = session.pending();
+            if (displayedOperation && pending?.id !== displayedOperation) {
+                panel.hidden = true;
+                output.replaceChildren();
             }
-            const active = rows.find(row => row.operation_id === pending?.id);
+            displayedOperation = pending?.id;
+            // A violation may have a staged photo even if this browser has lost its operation ID.
+            if (!pending && !resume) {
+                panel.hidden = true;
+                output.replaceChildren();
+                return;
+            }
+            check.disabled = true;
+            if (pending || !panel.hidden) {
+                panel.hidden = false;
+                output.textContent = "Checking your submission…";
+            }
+            const args = { p_kind: kind };
+            if (pending) args.p_operation_id = pending.id;
+            const result = await supabaseClient.rpc("list_my_record_submissions", args);
+            if (request !== revision) return;
+            if (result.error || !Array.isArray(result.data)) throw new Error();
+            const rows = pending
+                ? result.data.filter(row => row.operation_id === pending.id)
+                : result.data.filter(row => row.state === "awaiting_photo");
+            panel.hidden = !pending && rows.length === 0;
             output.replaceChildren();
-            if (pending && !active) {
+            if (pending && !rows.length) {
                 const message = document.createElement("p");
-                message.textContent = `No receipt is visible yet for ${pending.id}. If you still have the original details, retry the same submission.`;
+                message.textContent = "The outcome is still unconfirmed. You can retry with the exact same details or cancel before starting over.";
                 if (cancel) message.append(submissionActionButton("Cancel unresolved request", () => {
                     if (!busy()) cancel({ operation_id: pending.id });
                 }));
@@ -93,23 +115,25 @@ function mountSubmissionReceipts(form, kind, session, { resume, cancel, acknowle
                     line.append(submissionActionButton("Resume evidence", () => { if (!busy()) void resume(receipt); }));
                     if (cancel) line.append(submissionActionButton("Cancel draft", () => { if (!busy()) cancel(receipt); }));
                 }
-                if (receipt === active && receipt.state !== "awaiting_photo" && acknowledge) {
+                if (pending && receipt.state !== "awaiting_photo" && acknowledge) {
                     line.append(submissionActionButton("Acknowledge and clear form", () => { if (!busy()) acknowledge(receipt); }));
                 }
                 output.append(line);
             }
-            if (!rows.length && !pending) output.textContent = "No submissions yet.";
         } catch {
-            output.textContent = "Receipts could not be loaded. Retry when the connection is available.";
+            if (request !== revision) return;
+            if (pending || !panel.hidden) {
+                output.textContent = "The submission outcome could not be checked. Try again when the connection is available.";
+            }
         } finally {
-            loading = false;
+            if (request === revision) check.disabled = false;
         }
     }
-    panel.append(title, submissionActionButton("Refresh receipts", refresh), output);
+    panel.append(title, output, check);
     form.before(panel);
-    panel.addEventListener("toggle", () => { if (panel.open) void refresh(); });
-    try { if (session.pending()) panel.open = true; } catch { /* A storage error is reported when saving. */ }
-    return () => { if (panel.open) void refresh(); };
+    window.addEventListener("online", refresh);
+    void refresh();
+    return refresh;
 }
 
 function confirmSubmissionCancellation(kind, onConfirm) {

@@ -179,7 +179,7 @@ const semesterErrors = {
 let selectedPhoto = null;
 let pendingEvidence = null;
 let violationSubmission;
-let refreshViolationReceipts = () => {};
+let refreshViolationRecovery = () => {};
 let isSaving = false;
 
 let courses = [];
@@ -881,7 +881,7 @@ function acknowledgeViolation(receipt) {
         updateFormState();
     }
     violationSubmission.finish(receipt.operation_id);
-    refreshViolationReceipts();
+    refreshViolationRecovery();
 }
 
 async function resumeEvidence(receipt) {
@@ -918,8 +918,8 @@ function cancelViolation(receipt) {
                 hideMessage();
                 showToast("Violation draft cancelled.", "info");
             }
-        } catch { showMessage("The cancellation could not be confirmed. Check Recent submissions and retry cleanup if needed.", false); }
-        finally { isSaving = false; updateFormState(); refreshViolationReceipts(); }
+        } catch { showMessage("The cancellation could not be confirmed. Check Submission recovery and retry cleanup if needed.", false); }
+        finally { isSaving = false; updateFormState(); refreshViolationRecovery(); }
     });
 }
 
@@ -1123,7 +1123,7 @@ async function saveViolation(
         } else if (data.state === "awaiting_photo") {
             pendingEvidence = data;
             if (formMessage.classList.contains("hidden")) showMessage(
-                "Evidence is still pending. Retry Photo, select the original photo, or resume this draft from Recent submissions.", false);
+                "Evidence is still pending. Retry Photo, select the original photo, or resume this draft from Submission recovery.", false);
         } else {
             throw new Error();
         }
@@ -1131,11 +1131,11 @@ async function saveViolation(
         const semesterError = semesterErrors[error.code];
         if (semesterError) await loadSemesterCalendar().catch(() => {});
         showMessage(semesterError || (error.message?.startsWith("An earlier submission") ? error.message :
-            "Submission could not be confirmed. Your draft is still available. Retry the same details or check Recent submissions."), false);
+            "Submission could not be confirmed. Your draft is still available. Retry the same details or check Submission recovery."), false);
     } finally {
         isSaving = false;
         updateFormState();
-        refreshViolationReceipts();
+        refreshViolationRecovery();
     }
 }
 
@@ -1181,7 +1181,7 @@ function clearForm() {
     if (pendingEvidence) { cancelViolation(pendingEvidence); return; }
     try {
         if (violationSubmission?.pending()) {
-            showMessage("Review or cancel the pending request in Recent submissions before clearing the form.", false);
+            showMessage("Review or cancel the pending request in Submission recovery before clearing the form.", false);
             return;
         }
     } catch { showMessage("Submission recovery is unavailable in this browser.", false); return; }
@@ -1290,7 +1290,7 @@ async function initialize() {
         const [, coursesLoaded] = await Promise.all([loadSemesterCalendar(), loadCourses()]);
         if (!coursesLoaded || !courses.length) throw new Error("Required form data unavailable.");
         violationSubmission = createSubmissionSession("violation", currentUser.id);
-        refreshViolationReceipts = mountSubmissionReceipts(violationForm, "violation", violationSubmission, {
+        refreshViolationRecovery = mountSubmissionRecovery(violationForm, "violation", violationSubmission, {
             busy: () => isSaving, resume: resumeEvidence, cancel: cancelViolation, acknowledge: acknowledgeViolation,
         });
         recordInitReady = true;

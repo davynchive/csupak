@@ -268,7 +268,7 @@ const callRemarks =
 let currentProfile = null;
 let isSavingComplaint = false;
 let complaintSubmission;
-let refreshComplaintReceipts = () => {};
+let refreshComplaintRecovery = () => {};
 
 function validateCallSlipFields() {
     const validDate = value => {
@@ -925,11 +925,11 @@ async function saveComplaint(event) {
         showToast("Complaint #" + data.record_id + " saved" + (data.call_slip_id ? " with Call Slip #" + data.call_slip_id : "") + ".", "success");
     } catch (error) {
         showMessage(error.message?.startsWith("An earlier submission") ? error.message :
-            "Complaint save was not confirmed. Your form is unchanged. Retry the same details or check Recent submissions.", false);
+            "Complaint save was not confirmed. Your form is unchanged. Retry the same details or check Submission recovery.", false);
     } finally {
         isSavingComplaint = false;
         updateComplaintFormState();
-        refreshComplaintReceipts();
+        refreshComplaintRecovery();
     }
 }
 
@@ -939,7 +939,7 @@ function clearComplaintForm() {
     if (isSavingComplaint) return;
     try {
         if (complaintSubmission?.pending()) {
-            showMessage("Review or cancel the pending request in Recent submissions before clearing the form.", false);
+            showMessage("Review or cancel the pending request in Submission recovery before clearing the form.", false);
             return;
         }
     } catch { showMessage("Submission recovery is unavailable in this browser.", false); return; }
@@ -951,7 +951,7 @@ function acknowledgeComplaint(receipt) {
     complaintSubmission.finish(receipt.operation_id);
     resetComplaintForm();
     hideMessage();
-    refreshComplaintReceipts();
+    refreshComplaintRecovery();
 }
 
 function cancelComplaint(receipt) {
@@ -968,8 +968,8 @@ function cancelComplaint(receipt) {
                 acknowledgeComplaint(data);
                 showToast("Complaint draft cancelled.", "info");
             }
-        } catch { showMessage("Cancellation could not be confirmed. Check Recent submissions before starting over.", false); }
-        finally { isSavingComplaint = false; updateComplaintFormState(); refreshComplaintReceipts(); }
+        } catch { showMessage("Cancellation could not be confirmed. Check Submission recovery before starting over.", false); }
+        finally { isSavingComplaint = false; updateComplaintFormState(); refreshComplaintRecovery(); }
     });
 }
 
@@ -1067,7 +1067,7 @@ async function initialize() {
         if (!await loadProfile()) throw new Error("Account unavailable.");
         await loadComplaintCourses();
         complaintInitReady = true;
-        refreshComplaintReceipts = mountSubmissionReceipts(complaintForm, "complaint", complaintSubmission, {
+        refreshComplaintRecovery = mountSubmissionRecovery(complaintForm, "complaint", complaintSubmission, {
             busy: () => isSavingComplaint, cancel: cancelComplaint, acknowledge: acknowledgeComplaint,
         });
         complaintInitReason = "";

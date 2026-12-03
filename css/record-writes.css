@@ -21,15 +21,15 @@
 :root:is([data-theme="dark"], .dark:not([data-theme])) .record-write-feedback { background: #17352a; color: #d1fae5; border-color: #5e967d; }
 :root:is([data-theme="dark"], .dark:not([data-theme])) .record-write-feedback:is([data-tone="error"], [data-tone="conflict"]) { background: #422617; color: #ffedd5; border-color: #b87952; }
 
-.submission-receipts, .submission-cancel-dialog {
+.submission-recovery, .submission-cancel-dialog {
     padding: 1rem;
     border: 1px solid #94a89b;
     border-radius: .75rem;
     overflow-wrap: anywhere;
 }
-.submission-receipts { margin-block-end: 1rem; }
-.submission-receipts summary { cursor: pointer; font-weight: 600; }
-.submission-receipts button, .submission-cancel-dialog button { margin: .4rem .5rem 0 0; }
+.submission-recovery { margin-block-end: 1rem; }
+.submission-recovery button, .submission-cancel-dialog button { margin: .4rem .5rem 0 0; }
+.submission-recovery button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .submission-cancel-dialog {
     margin: auto;
     background: #fff;
