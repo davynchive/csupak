@@ -829,20 +829,13 @@ async function createCallSlip(complaintId) {
                     callRemarks
                         .value
                         .trim() ||
-                    null,
-
-                received_by:
-                    currentProfile.full_name,
-
-                interview_status:
                     null
             };
     const used = await refreshComplaintCallAvailability(complaintId);
     if (!used) { lastCallSlipIssue = "Call availability could not be checked. Retry will recheck before saving."; return false; }
     if (used.has(number)) { lastCallSlipIssue = callConflictMessage(number, used); return false; }
     try {
-        const result = await supabaseClient.from("call_slips").insert(payload)
-            .select("id, complaint_id, call_number").single();
+        const result = await createCallSlipRecord(payload);
         if (result.error) throw result.error;
         if (!confirmedCallSlip(result.data, complaintId, number)) throw new Error("Insert not confirmed.");
         // A read failure after confirmed insertion does not turn the successful write into a retry.

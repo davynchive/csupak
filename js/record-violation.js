@@ -1003,13 +1003,7 @@ async function createViolation(
                     remarks
                         .value
                         .trim() ||
-                    null,
-
-                status:
-                    "Pending",
-
-                recorded_by:
-                    currentUser.id
+                    null
             })
             .select(
                 "id"

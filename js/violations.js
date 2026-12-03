@@ -75,8 +75,6 @@ const recordCount =
         "recordCount"
     );
 
-const statusNotification =
-    document.getElementById("statusNotification");
 
 /* =====================================================
    PHOTO MODAL
@@ -104,34 +102,6 @@ const closePhotoModal =
 
 
 
-
-function showStatusNotification() {
-    const notification =
-        document.getElementById("statusNotification");
-
-    if (!notification) {
-        console.error("statusNotification not found.");
-        return;
-    }
-
-    // Show notification
-    notification.classList.remove("hidden");
-    notification.style.display = "block";
-
-    // Restart animation
-    notification.classList.remove("show");
-
-    void notification.offsetWidth;
-
-    notification.classList.add("show");
-
-    // Hide after animation
-    setTimeout(function () {
-        notification.classList.remove("show");
-        notification.classList.add("hidden");
-        notification.style.display = "none";
-    }, 2000);
-}
 
 /* =====================================================
    GLOBAL DATA
@@ -519,6 +489,7 @@ async function loadViolations() {
                 `
                 id,
                 violation_type,
+                record_version,
                 location,
                 caught_apprehended_by,
                 date_time,
@@ -1613,7 +1584,7 @@ function createStatusSelect(
 
     select.disabled = violationMutations.has(String(violation.id));
     select.addEventListener("change", async function () {
-        await updateViolationStatus(violation.id, select.value, select);
+        await updateViolationStatus(violation.id, violation.record_version, select.value, select);
     });
 
 
@@ -1629,12 +1600,12 @@ function createStatusSelect(
    UPDATE STATUS
 ===================================================== */
 
-async function updateViolationStatus(violationId, newStatus, control) {
+async function updateViolationStatus(violationId, version, newStatus, control) {
     const key = String(violationId);
     const record = allViolations.find(item => String(item.id) === key);
     if (violationMutations.has(key) || !record) return;
     if (!currentProfile || !["oswe_admin", "oswe_staff"].includes(currentProfile.role)) {
-        alert("You do not have permission to change the violation status.");
+        recordWriteFeedback("You do not have permission to change the violation status.", { tone: "error" });
         if (control) control.value = record.status || "";
         return;
     }
@@ -1642,17 +1613,24 @@ async function updateViolationStatus(violationId, newStatus, control) {
     violationMutations.add(key);
     if (control) control.disabled = true;
     try {
-        const result = await supabaseClient.from("violations").update({status: newStatus})
-            .eq("id", violationId).select("id, status").single();
-        if (result.error || !result.data || String(result.data.id) !== key || result.data.status !== newStatus) {
-            throw new Error("Update not confirmed.");
-        }
+        const result = await saveRecordVersion("set_violation_status", violationId, version, { p_status: newStatus },
+            data => typeof data.record.status === "string" && (data.outcome === "conflict" || data.record.status === newStatus));
         const current = allViolations.find(item => String(item.id) === key);
-        if (current) current.status = result.data.status;
-        showStatusNotification();
+        if (current?.record_version === version) {
+            current.status = result.record.status;
+            current.record_version = result.record.record_version;
+        }
+        if (result.outcome === "conflict") {
+            recordWriteFeedback(`Violation #${key} was changed by another session.`, {
+                tone: "conflict", review: `Latest status: ${result.record.status}. Your selection: ${newStatus}.`,
+                retry: { label: "Apply my selection", run: () => void updateViolationStatus(violationId, result.record.record_version, newStatus) },
+            });
+        } else {
+            recordWriteFeedback(result.outcome === "unchanged" ? "The violation already has this status." : "Violation status updated.", { tone: result.outcome === "unchanged" ? "info" : "success" });
+        }
     } catch (_) {
         if (control) control.value = previous || "";
-        alert("Status change could not be confirmed. Refresh to verify before trying again.");
+        recordWriteFeedback("Status change could not be confirmed. Refresh the record before trying again.", { tone: "error" });
     } finally {
         violationMutations.delete(key);
         if (control) control.disabled = false;

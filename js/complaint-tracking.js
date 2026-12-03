@@ -1932,100 +1932,6 @@ function detailItem(
 
  
 
-function showStatusNotification() {
-
-    const notification =
-
-        document.getElementById("statusNotification");
-
- 
-
-    if (!notification) {
-
-        console.error("statusNotification not found.");
-
-        return;
-
-    }
-
- 
-
-    notification.classList.remove("hidden");
-
-    notification.style.display = "block";
-
- 
-
-    notification.classList.remove("show");
-
- 
-
-    void notification.offsetWidth;
-
- 
-
-    notification.classList.add("show");
-
- 
-
-    setTimeout(function () {
-
-        notification.classList.remove("show");
-
-        notification.classList.add("hidden");
-
-        notification.style.display = "none";
-
-    }, 2000);
-
-}
-
-/* =====================================================
-   ADD CALL SLIP POP-UP NOTIFICATION
-===================================================== */
-
-function showCallSlipNotification() {
-    const notification = document.getElementById("callSlipNotification");
-
-    if (!notification) {
-        console.error("callSlipNotification not found.");
-        return;
-    }
-
-    clearTimeout(window.callSlipNotificationTimer);
-
-    notification.classList.remove("hidden");
-
-    requestAnimationFrame(() => {
-        notification.classList.add("show");
-    });
-
-    window.callSlipNotificationTimer = setTimeout(() => {
-        notification.classList.remove("show");
-
-        setTimeout(() => {
-            notification.classList.add("hidden");
-        }, 300);
-    }, 3000);
-}
-
-const closeCallSlipNotificationButton =
-    document.getElementById("closeCallSlipNotification");
-
-closeCallSlipNotificationButton?.addEventListener("click", () => {
-    const notification = document.getElementById("callSlipNotification");
-
-    clearTimeout(window.callSlipNotificationTimer);
-
-    notification.classList.remove("show");
-
-    setTimeout(() => {
-        notification.classList.add("hidden");
-    }, 300);
-});
-
- 
-
 async function updateStatus(complaintId, newStatus, control) {
 
     const session = complaintRequestToken;
@@ -2066,7 +1972,7 @@ async function updateStatus(complaintId, newStatus, control) {
 
         renderComplaintReport();
 
-        showStatusNotification();
+        showRecordToast("Updated successfully.", "success");
 
     } catch (_) {
 
@@ -2099,6 +2005,7 @@ function openCallSlip(
 ) {
 
     if (isSavingTrackingCallSlip) return;
+    recordWriteFeedback("", { container: callSlipForm });
 
  
 
@@ -2268,7 +2175,13 @@ async function saveCallSlip(event) {
 
     if (isSavingTrackingCallSlip || !selectedComplaintId) return;
 
-    if (!validCallNumber(callNumber.value)) { alert("Please select Call Number 1, 2, or 3."); return; }
+    const feedback = message => recordWriteFeedback(message, { container: callSlipForm, tone: "error" });
+    if (!validCallNumber(callNumber.value)) { feedback("Please select Call Number 1, 2, or 3."); return; }
+
+    if (scheduleType.value === "Specific Date / Time" && (!scheduledDate.value || !scheduledTime.value)) {
+        feedback("Enter both the scheduled date and time.");
+        return;
+    }
 
     if (!callSlipForm.reportValidity()) return;
 
@@ -2344,20 +2257,7 @@ async function saveCallSlip(event) {
 
                     callRemarks.value.trim() ||
 
-                    null,
-
- 
-
-                received_by:
-
-                    currentProfile.full_name,
-
- 
-
-                interview_status:
-
                     null
-
             };
 
     const controls = Array.from(callSlipForm.querySelectorAll("input, select, textarea, button"));
@@ -2382,15 +2282,13 @@ async function saveCallSlip(event) {
 
         if (!isCurrent()) return;
 
-        if (!used) { alert("Call availability could not be checked. Try saving again to recheck before any insert."); return; }
+        if (!used) { feedback("Call availability could not be checked. Try saving again to recheck before any insert."); return; }
 
-        if (used.has(number)) { alert(callConflictMessage(number, used)); return; }
+        if (used.has(number)) { feedback(callConflictMessage(number, used)); return; }
 
         try {
 
-            const result = await supabaseClient.from("call_slips").insert(payload)
-
-                .select("id, complaint_id, call_number").single();
+            const result = await createCallSlipRecord(payload);
 
             if (result.error) throw result.error;
 
@@ -2401,7 +2299,7 @@ async function saveCallSlip(event) {
             await refreshTrackingCallAvailability(complaintId);
 
             if (isCurrent()) {
-                showCallSlipNotification();
+                showRecordToast("Call Slip saved successfully.", "success");
             }
 
         } catch (error) {
@@ -2412,7 +2310,7 @@ async function saveCallSlip(event) {
 
             if (!isCurrent()) return;
 
-            alert(error?.code === "23505" ? (used?.has(number) ? callConflictMessage(number, used) :
+            feedback(error?.code === "23505" ? (used?.has(number) ? callConflictMessage(number, used) :
 
                 "A duplicate Call Slip was rejected. Recheck existing calls before choosing another number.") : callConflictMessage(number, used, true));
 
@@ -2420,7 +2318,7 @@ async function saveCallSlip(event) {
 
     } catch (_) {
 
-        if (isCurrent()) alert("Call Slip save could not be confirmed. Verify existing calls before submitting again.");
+        if (isCurrent()) feedback("Call Slip save could not be confirmed. Verify existing calls before submitting again.");
 
     } finally {
 
@@ -3715,7 +3613,7 @@ async function saveComplaintNotes(event) {
 
         renderComplaintReport();
 
-        showStatusNotification();
+        showRecordToast("Updated successfully.", "success");
 
     } catch (_) {
 

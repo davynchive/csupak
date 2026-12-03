@@ -15,6 +15,7 @@
         rel="stylesheet"
         href="../src/output.css"
     >
+    <link rel="stylesheet" href="../css/record-writes.css">
 </head>
 
 
@@ -483,14 +484,6 @@
 
     </main>
 
-        <!-- STATUS NOTIFICATION -->
-         
-    <div
-        id="statusNotification"
-        class="hidden"
-    >
-        Updated Successfully
-    </div>
 
 
 
@@ -668,7 +661,6 @@
             <div class="mt-6 flex justify-end gap-3"><button id="cancelInterviewCall" type="button" class="rounded-xl border border-gray-300 px-5 py-2.5 text-sm">Cancel</button><button type="submit" class="rounded-xl bg-[#006B21] px-5 py-2.5 text-sm font-bold text-white">Save Call Slip</button></div>
         </form>
     </dialog>
-    <p id="interviewCallNotification" role="status" aria-live="polite" class="hidden fixed bottom-6 right-6 rounded-xl bg-white p-5 text-sm font-bold text-[#006B21] shadow-xl"></p>
 
     <!-- =====================================================
          SCRIPTS
@@ -686,6 +678,7 @@
         src="../js/auth.js"
     ></script>
 
+    <script src="../js/record-writes.js"></script>
     <script
         src="../js/call-slips.js"
     ></script>

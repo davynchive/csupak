@@ -71,6 +71,7 @@
         }
         #complaintNotesModal::backdrop { background:rgb(0 0 0 / 50%); }
     </style>
+    <link rel="stylesheet" href="../css/record-writes.css">
 </head>
 
 
@@ -415,37 +416,7 @@
     </dialog>
 
 
-<!-- STATUS NOTIFICATION -->
-<div id="statusNotification" class="hidden">
-    Updated Successfully
-</div>
 
-<!-- ADD CALL SLIP NOTIFICATION -->
-<div id="callSlipNotification" class="call-slip-notification hidden"
-     role="status" aria-live="polite">
-
-    <div class="call-slip-notification-icon">✓</div>
-
-    <div class="call-slip-notification-content">
-        <p class="call-slip-notification-title">
-            Call Slip Added
-        </p>
-
-        <p class="call-slip-notification-message">
-            Call Slip saved successfully.
-        </p>
-    </div>
-
-    <button
-        type="button"
-        id="closeCallSlipNotification"
-        class="call-slip-notification-close"
-        aria-label="Close notification"
-    >
-        &times;
-    </button>
-
-</div>
 
 
 <!-- CALL SLIP MODAL -->
@@ -715,6 +686,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="../js/supabase.js"></script>
     <script src="../js/auth.js"></script>
+    <script src="../js/record-writes.js"></script>
     <script src="../js/complaint-tracking.js"></script>
 
 </body>

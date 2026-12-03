@@ -120,64 +120,6 @@ const rescheduleRemarks =
    STATUS NOTIFICATION
 ===================================================== */
 
-function showStatusNotification() {
-
-    const notification =
-        document.getElementById(
-            "statusNotification"
-        );
-
-
-    if (!notification) {
-
-        console.error(
-            "statusNotification not found."
-        );
-
-        return;
-    }
-
-
-    notification.classList.remove(
-        "hidden"
-    );
-
-    notification.style.display =
-        "block";
-
-
-    notification.classList.remove(
-        "show"
-    );
-
-
-    void notification.offsetWidth;
-
-
-    notification.classList.add(
-        "show"
-    );
-
-
-    setTimeout(
-        function () {
-
-            notification.classList.remove(
-                "show"
-            );
-
-            notification.classList.add(
-                "hidden"
-            );
-
-            notification.style.display =
-                "none";
-
-        },
-        2000
-    );
-}
-
 /* =====================================================
    GLOBAL DATA
 ===================================================== */
@@ -540,7 +482,6 @@ let interviewSaving = false;
 let interviewModalToken = 0;
 let interviewComplaintId = null;
 let interviewReturnFocus = null;
-let interviewNotificationTimer;
 
 function interviewAuthorized() {
     return currentProfile && ["oswe_admin", "oswe_staff"].includes(currentProfile.role);
@@ -598,7 +539,11 @@ interviewCallForm.addEventListener("submit", async event => {
         return;
     }
     const value = id => document.getElementById(id).value.trim() || null;
-    const payload = {complaint_id:complaintId, call_number:number, student_name:value("callStudentName"), course_year:value("callCourseYear"), date:value("callDate"), schedule_type:value("callScheduleType"), scheduled_date:value("callScheduledDate"), scheduled_time:value("callScheduledTime"), remarks:value("callRemarks"), received_by:currentProfile.full_name, interview_status:null};
+    const payload = {complaint_id:complaintId, call_number:number, student_name:value("callStudentName"), course_year:value("callCourseYear"), date:value("callDate"), schedule_type:value("callScheduleType"), scheduled_date:value("callScheduledDate"), scheduled_time:value("callScheduledTime"), remarks:value("callRemarks")};
+    if (payload.schedule_type === "Specific Date / Time" && (!payload.scheduled_date || !payload.scheduled_time)) {
+        interviewCallMessage.textContent = "Enter both the scheduled date and time.";
+        return;
+    }
     const controls = Array.from(interviewCallForm.querySelectorAll("input, select, button"));
     const states = controls.map(control => control.disabled);
     const save = interviewCallForm.querySelector('[type="submit"]');
@@ -609,18 +554,16 @@ interviewCallForm.addEventListener("submit", async event => {
     interviewCallMessage.textContent = "";
     let confirmed = false;
     try {
-        const result = await supabaseClient.from("call_slips").insert(payload).select("id, complaint_id, call_number").single();
+        const result = await createCallSlipRecord(payload);
         if (result.error) throw result.error;
         if (!result.data || interviewId(result.data.complaint_id) !== complaintId || Number(result.data.call_number) !== number) throw new Error("Insert not confirmed.");
         interviewId(result.data.id);
         confirmed = true;
         await loadCallSlips();
         if (isCurrent()) {
-            const notification = document.getElementById("interviewCallNotification");
-            notification.textContent = callSlipsComplete ? "Call Slip added successfully." : "Call Slip saved, but the view could not be refreshed. Use Refresh to reload the records.";
-            notification.classList.remove("hidden");
-            clearTimeout(interviewNotificationTimer);
-            interviewNotificationTimer = setTimeout(() => notification.classList.add("hidden"), 6000);
+            showRecordToast(callSlipsComplete ? "Call Slip added successfully."
+                : "Call Slip saved, but the view could not be refreshed. Use Refresh to reload the records.",
+                callSlipsComplete ? "success" : "warning");
         }
     } catch (error) {
         // Never retry a write: a lost response may still mean the insert succeeded.
@@ -1618,6 +1561,7 @@ function createCallRow(
 
             await updateInterviewStatus(
                 call.id,
+                call.record_version,
                 newStatus,
                 statusSelect
             );
@@ -1658,7 +1602,12 @@ function createCallRow(
    UPDATE INTERVIEW STATUS
 ===================================================== */
 
-async function updateInterviewStatus(callSlipId, newStatus, control) {
+function updateLoadedCallSlip(id, version, record) {
+    const current = allCallSlips.find(item => String(item.id) === String(id));
+    if (current?.record_version === version) Object.assign(current, record, { id: current.id });
+}
+
+async function updateInterviewStatus(callSlipId, version, newStatus, control) {
     const key = String(callSlipId);
     const record = allCallSlips.find(item => String(item.id) === key);
     if (callSlipMutations.has(key) || !record) return;
@@ -1667,17 +1616,21 @@ async function updateInterviewStatus(callSlipId, newStatus, control) {
     callSlipMutations.add(key);
     if (control) control.disabled = true;
     try {
-        const result = await supabaseClient.from("call_slips").update({interview_status: status})
-            .eq("id", callSlipId).select("id, interview_status").single();
-        if (result.error || !result.data || String(result.data.id) !== key || result.data.interview_status !== status) {
-            throw new Error("Update not confirmed.");
+        const result = await saveRecordVersion("update_call_slip_record", callSlipId, version,
+            { p_action: "status", p_status: status }, data => data.outcome === "conflict" || data.record.interview_status === status);
+        updateLoadedCallSlip(callSlipId, version, result.record);
+        if (result.outcome === "conflict") {
+            recordWriteFeedback(`Call slip #${key} was changed by another session.`, {
+                tone: "conflict",
+                review: `Latest status: ${result.record.interview_status || "Awaiting interview"}. Latest schedule: ${result.record.scheduled_date || "No date"} ${result.record.scheduled_time || ""}. Your selection: ${status || "Awaiting interview"}.`,
+                retry: { label: "Apply my selection", run: () => void updateInterviewStatus(callSlipId, result.record.record_version, newStatus) },
+            });
+        } else {
+            recordWriteFeedback(result.outcome === "unchanged" ? "The call slip already has this status." : "Interview status updated.", { tone: result.outcome === "unchanged" ? "info" : "success" });
         }
-        const current = allCallSlips.find(item => String(item.id) === key);
-        if (current) current.interview_status = status;
-        showStatusNotification();
     } catch (_) {
         if (control) control.value = previous || "";
-        alert("Status change could not be confirmed. Refresh to verify before trying again.");
+        recordWriteFeedback("Interview status could not be confirmed. Refresh the record before trying again.", { tone: "error" });
     } finally {
         callSlipMutations.delete(key);
         if (control) control.disabled = false;
@@ -1691,6 +1644,9 @@ async function updateInterviewStatus(callSlipId, newStatus, control) {
    RESCHEDULE
 ===================================================== */
 
+let rescheduleVersion;
+let rescheduleNeedsReview = false;
+
 function openRescheduleModal(
     call
 ) {
@@ -1698,6 +1654,9 @@ function openRescheduleModal(
 
     selectedCallSlipId =
         call.id;
+    rescheduleVersion = call.record_version;
+    rescheduleNeedsReview = false;
+    recordWriteFeedback("", { container: rescheduleForm });
 
 
     newScheduledDate.value =
@@ -1735,6 +1694,8 @@ function closeReschedule() {
 
     selectedCallSlipId =
         null;
+    rescheduleVersion = undefined;
+    rescheduleNeedsReview = false;
 
 
     rescheduleForm.reset();
@@ -1759,12 +1720,13 @@ async function saveReschedule(event) {
     event.preventDefault();
     const id = selectedCallSlipId;
     const key = String(id);
-    if (isSavingReschedule || !id || callSlipMutations.has(key) || !rescheduleForm.reportValidity()) return;
+    if (isSavingReschedule || rescheduleNeedsReview || !id || callSlipMutations.has(key) || !rescheduleForm.reportValidity()) return;
+    const version = rescheduleVersion;
     const payload = {
-        scheduled_date: newScheduledDate.value,
-        scheduled_time: newScheduledTime.value,
-        remarks: rescheduleRemarks.value.trim() || null,
-        interview_status: "Reschedule"
+        p_action: "reschedule",
+        p_scheduled_date: newScheduledDate.value,
+        p_scheduled_time: newScheduledTime.value,
+        p_remarks: rescheduleRemarks.value.trim() || null
     };
     const controls = Array.from(rescheduleForm.querySelectorAll("input, select, textarea, button"));
     const states = controls.map(field => field.disabled);
@@ -1776,27 +1738,33 @@ async function saveReschedule(event) {
     if (save) save.textContent = "Saving...";
     let confirmed = false;
     try {
-        const result = await supabaseClient.from("call_slips").update(payload)
-            .eq("id", id).select("id, interview_status, scheduled_date, scheduled_time, remarks").single();
-        if (result.error || !result.data || String(result.data.id) !== key || result.data.interview_status !== "Reschedule") {
-            throw new Error("Update not confirmed.");
+        const result = await saveRecordVersion("update_call_slip_record", id, version, payload,
+            data => data.outcome === "conflict" || data.record.interview_status === "Reschedule");
+        updateLoadedCallSlip(id, version, result.record);
+        if (result.outcome === "conflict") {
+            const latest = result.record;
+            rescheduleNeedsReview = true;
+            recordWriteFeedback("Another session changed this call slip. Your draft is still in the form.", {
+                container: rescheduleForm, tone: "conflict",
+                review: `Latest: ${latest.interview_status || "Awaiting interview"}, ${latest.scheduled_date || "no date"} ${latest.scheduled_time || ""}. Remarks: ${latest.remarks || "None"}.`,
+                retry: { label: "Keep my draft and use this version", run: () => {
+                    rescheduleVersion = latest.record_version;
+                    rescheduleNeedsReview = false;
+                    if (save) save.disabled = false;
+                    newScheduledDate.focus();
+                } },
+            });
+            return;
         }
         confirmed = true;
-        // A successful write stays successful even when its subsequent read fails.
-        try {
-            await loadCallSlips();
-            if (!callSlipsComplete || callSlipsLoadError) throw new Error("Refresh failed.");
-            showStatusNotification();
-        } catch (_) {
-            alert("Reschedule saved, but the view could not be refreshed. Use Refresh to reload the records.");
-        }
+        recordWriteFeedback(result.outcome === "unchanged" ? "The call slip already has this schedule." : "Call slip rescheduled.", { tone: result.outcome === "unchanged" ? "info" : "success" });
     } catch (_) {
-        alert("Reschedule could not be confirmed. Refresh to verify before saving again.");
+        recordWriteFeedback("Reschedule could not be confirmed. Your draft was kept. Review the record before saving again.", { container: rescheduleForm, tone: "error" });
     } finally {
         isSavingReschedule = false;
         callSlipMutations.delete(key);
         controls.forEach((field, i) => { field.disabled = states[i]; });
-        if (save) save.textContent = label;
+        if (save) { save.textContent = label; if (rescheduleNeedsReview) save.disabled = true; }
         if (confirmed && selectedCallSlipId === id) closeReschedule();
         if (callSlipsComplete) renderCallSlips();
     }
