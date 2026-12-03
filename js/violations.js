@@ -75,8 +75,6 @@ const recordCount =
         "recordCount"
     );
 
-const statusNotification =
-    document.getElementById("statusNotification");
 
 /* =====================================================
    PHOTO MODAL
@@ -105,41 +103,17 @@ const closePhotoModal =
 
 
 
-function showStatusNotification() {
-    const notification =
-        document.getElementById("statusNotification");
-
-    if (!notification) {
-        console.error("statusNotification not found.");
-        return;
-    }
-
-    // Show notification
-    notification.classList.remove("hidden");
-    notification.style.display = "block";
-
-    // Restart animation
-    notification.classList.remove("show");
-
-    void notification.offsetWidth;
-
-    notification.classList.add("show");
-
-    // Hide after animation
-    setTimeout(function () {
-        notification.classList.remove("show");
-        notification.classList.add("hidden");
-        notification.style.display = "none";
-    }, 2000);
-}
-
 /* =====================================================
    GLOBAL DATA
 ===================================================== */
 
 let currentProfile = null;
 
-let activeSemester = null;
+let selectedSemester = null;
+let semesterCalendar = [];
+const semesterPicker = document.getElementById("reportSemester");
+const semesterBanner = document.getElementById("semesterBanner");
+const violationPeriod = document.getElementById("violationPeriod");
 
 let allViolations = [];
 
@@ -460,42 +434,10 @@ function showNav(element) {
 
 
 /* =====================================================
-   ACTIVE SEMESTER
-===================================================== */
-
-async function loadActiveSemester() {
-
-    const result =
-        await supabaseClient
-            .from("semesters")
-            .select(
-                "id, name"
-            )
-            .eq(
-                "is_active",
-                true
-            )
-            .maybeSingle();
-
-
-    if (result.error) throw result.error;
-
-
-    activeSemester =
-        result.data;
-
-
-    return Boolean(
-        activeSemester
-    );
-}
-
-
-/* =====================================================
    LOAD VIOLATIONS
 ===================================================== */
 
-async function loadViolations() {
+async function loadViolations(preferredPeriod = violationPeriod.value) {
     if (violationsLoading) return;
     violationsLoading = true;
     violationsComplete = false;
@@ -503,6 +445,8 @@ async function loadViolations() {
     allViolations = [];
     currentViolationPage = 1;
     refreshButton.disabled = true;
+    semesterPicker.disabled = true;
+    violationPeriod.disabled = true;
     renderViolations();
 
     // Publish only when every batch has succeeded.
@@ -511,7 +455,10 @@ async function loadViolations() {
     let expectedTotal = null;
     let offset = 0;
     try {
-        if (!activeSemester) throw new Error("No active semester is configured.");
+        if (!selectedSemester) {
+            violationsLoadError = "No semesters are configured.";
+            return;
+        }
         do {
             const result = await supabaseClient
                 .from("violations")
@@ -519,6 +466,7 @@ async function loadViolations() {
                 `
                 id,
                 violation_type,
+                record_version,
                 location,
                 caught_apprehended_by,
                 date_time,
@@ -550,7 +498,7 @@ async function loadViolations() {
                 )
                 `, { count: "exact" }
             )
-                .eq("semester_id", activeSemester.id)
+                .eq("semester_id", selectedSemester.id)
                 .order("date_time", { ascending: false })
                 .order("id", { ascending: false })
                 .range(offset, offset + VIOLATION_BATCH_SIZE - 1);
@@ -580,6 +528,7 @@ async function loadViolations() {
         }
         allViolations = records;
         violationsComplete = true;
+        semesters.populateMonths(violationPeriod, selectedSemester, allViolations, preferredPeriod);
         populateViolationTypeFilter();
     } catch (error) {
         console.error("Unable to load complete violation data:", error);
@@ -588,7 +537,9 @@ async function loadViolations() {
         violationsLoadError = "Unable to load complete violation records. Use Refresh to try again.";
     } finally {
         violationsLoading = false;
-        refreshButton.disabled = false;
+        refreshButton.disabled = !selectedSemester;
+        semesterPicker.disabled = semesterCalendar.length === 0;
+        violationPeriod.disabled = !violationsComplete;
         renderViolations();
     }
 }
@@ -755,7 +706,7 @@ function getCollege(
 function getFilteredViolations() {
 
     let records =
-        allViolations.slice();
+        semesters.forPeriod(allViolations, violationPeriod.value);
 
 
     const search =
@@ -895,9 +846,7 @@ function renderViolations() {
         recordCount.textContent = "Unavailable";
         violationRecords.innerHTML = "";
         const message = document.createElement("div");
-        message.className = violationsLoadError
-            ? "rounded-xl bg-red-50 px-4 py-10 text-center text-sm text-red-600"
-            : "rounded-xl bg-gray-50 px-4 py-10 text-center text-sm text-gray-500";
+        message.className = "app-feedback text-center";
         if (violationsLoadError) message.setAttribute("role", "alert");
         message.textContent = violationsLoadError || (violationsLoading
             ? "Loading violation records..." : "Violation records are not loaded.");
@@ -933,7 +882,7 @@ function renderViolations() {
     ) {
 
         violationRecords.innerHTML =
-            "<div class=\"rounded-xl bg-gray-50 px-4 py-10 text-center\">" +
+            "<div class=\"app-feedback text-center\">" +
                 "<p class=\"text-sm text-gray-500\">" +
                     "No violation records found." +
                 "</p>" +
@@ -985,7 +934,7 @@ function resetViolationPage() {
 
 function renderViolationPagination(total, pageCount, start) {
     const controls = document.createElement("div");
-    controls.className = "mt-4 flex flex-wrap items-center justify-between gap-3";
+    controls.className = "app-pagination";
     controls.setAttribute("aria-label", "Violation pagination");
     const label = document.createElement("p");
     label.className = "text-sm text-gray-600";
@@ -1613,7 +1562,7 @@ function createStatusSelect(
 
     select.disabled = violationMutations.has(String(violation.id));
     select.addEventListener("change", async function () {
-        await updateViolationStatus(violation.id, select.value, select);
+        await updateViolationStatus(violation.id, violation.record_version, select.value, select);
     });
 
 
@@ -1629,12 +1578,12 @@ function createStatusSelect(
    UPDATE STATUS
 ===================================================== */
 
-async function updateViolationStatus(violationId, newStatus, control) {
+async function updateViolationStatus(violationId, version, newStatus, control) {
     const key = String(violationId);
     const record = allViolations.find(item => String(item.id) === key);
     if (violationMutations.has(key) || !record) return;
     if (!currentProfile || !["oswe_admin", "oswe_staff"].includes(currentProfile.role)) {
-        alert("You do not have permission to change the violation status.");
+        recordWriteFeedback("You do not have permission to change the violation status.", { tone: "error" });
         if (control) control.value = record.status || "";
         return;
     }
@@ -1642,17 +1591,24 @@ async function updateViolationStatus(violationId, newStatus, control) {
     violationMutations.add(key);
     if (control) control.disabled = true;
     try {
-        const result = await supabaseClient.from("violations").update({status: newStatus})
-            .eq("id", violationId).select("id, status").single();
-        if (result.error || !result.data || String(result.data.id) !== key || result.data.status !== newStatus) {
-            throw new Error("Update not confirmed.");
-        }
+        const result = await saveRecordVersion("set_violation_status", violationId, version, { p_status: newStatus },
+            data => typeof data.record.status === "string" && (data.outcome === "conflict" || data.record.status === newStatus));
         const current = allViolations.find(item => String(item.id) === key);
-        if (current) current.status = result.data.status;
-        showStatusNotification();
+        if (current?.record_version === version) {
+            current.status = result.record.status;
+            current.record_version = result.record.record_version;
+        }
+        if (result.outcome === "conflict") {
+            recordWriteFeedback(`Violation #${key} was changed by another session.`, {
+                tone: "conflict", review: `Latest status: ${result.record.status}. Your selection: ${newStatus}.`,
+                retry: { label: "Apply my selection", run: () => void updateViolationStatus(violationId, result.record.record_version, newStatus) },
+            });
+        } else {
+            recordWriteFeedback(result.outcome === "unchanged" ? "The violation already has this status." : "Violation status updated.", { tone: result.outcome === "unchanged" ? "info" : "success" });
+        }
     } catch (_) {
         if (control) control.value = previous || "";
-        alert("Status change could not be confirmed. Refresh to verify before trying again.");
+        recordWriteFeedback("Status change could not be confirmed. Refresh the record before trying again.", { tone: "error" });
     } finally {
         violationMutations.delete(key);
         if (control) control.disabled = false;
@@ -1839,9 +1795,16 @@ violationTypeFilter.addEventListener(
 );
 
 
+semesterPicker.addEventListener("change", () => {
+    selectedSemester = semesterCalendar.find(term => String(term.id) === semesterPicker.value);
+    violationPeriod.value = "";
+    void loadViolations();
+});
+violationPeriod.addEventListener("change", resetViolationPage);
+
 refreshButton.addEventListener(
     "click",
-    loadViolations
+    () => void loadViolations()
 );
 
 
@@ -1902,10 +1865,12 @@ async function initialize() {
     showPageStatus("Loading account and records...");
     try {
         if (!await loadProfile()) throw new Error("Account unavailable.");
-        if (!await loadActiveSemester()) throw new Error("Semester unavailable.");
+        semesterCalendar = await semesters.load();
+        const requested = semesters.readReportSelection(location.search);
+        selectedSemester = semesters.initializePicker(semesterCalendar, semesterPicker, semesterBanner, currentProfile.role, requested.semesterId);
         violationsLoading = false;
         showPageStatus("");
-        await loadViolations();
+        await loadViolations(String(selectedSemester?.id) === requested.semesterId ? requested.period : undefined);
     } catch (error) {
         violationsLoading = false;
         violationsLoadError = safeNetworkMessage(error);

@@ -63,6 +63,7 @@ form.addEventListener("submit", async event => {
         pending = false;
     }
     render(result);
+    if (result?.mode === "success") showToast("Password reset complete.", "success");
 });
 
 render(await reset.open(readRecoveryHash(takeResetCallback())));

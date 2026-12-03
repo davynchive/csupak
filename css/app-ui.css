@@ -1,0 +1,187 @@
+.app-page {
+    --ui-surface: #fff;
+    --ui-tint: #f2f7f3;
+    --ui-ink: #1f2933;
+    --ui-muted: #46584e;
+    --ui-edge: #a6b5aa;
+    --ui-accent: #006b21;
+    --ui-error-bg: #fef2f2;
+    --ui-error-ink: #991b1b;
+}
+
+.app-shell > aside nav { overflow-y: auto; }
+.app-shell > main, .app-page :where(main, dialog, .app-overlay) :where(.grid, .flex) > * { min-inline-size: 0; }
+.app-page :where(main, dialog, .app-overlay) :where(h1, h2, h3, h4, p, a, label, output) { overflow-wrap: anywhere; }
+.app-page :where(main, dialog, .app-overlay) :where(input, select, textarea, img, video) { max-inline-size: 100%; }
+.app-page :where(main, dialog, .app-overlay) :where(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+    min-inline-size: 0;
+    border-radius: .65rem;
+}
+.app-page :where(main, dialog, .app-overlay) button:not(.app-toast-close) { min-block-size: 2.5rem; }
+.app-page :where(dialog, .app-overlay) :where(button[data-dialog-close], button[aria-label^="Close"]) {
+    min-inline-size: 2.5rem;
+    border-radius: .6rem;
+}
+.app-page :where(dialog, .app-overlay) :where(button[data-dialog-close], button[aria-label^="Close"]):hover {
+    background: var(--ui-tint);
+}
+.app-page :where(button, a[href], input, select, textarea):focus-visible:not(.app-toast-close) {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.app-shell > aside :where(button, a[href]):focus-visible { outline-color: #bbf7d0; }
+.app-page :where(main, dialog, .app-overlay) :where(button, input, select, textarea):disabled:not(.app-toast-close) {
+    cursor: not-allowed;
+    opacity: .58;
+}
+
+.app-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-block-start: 1rem; }
+.app-pagination button {
+    min-block-size: 2.5rem;
+    padding: .4rem .85rem;
+    border: 1px solid var(--ui-edge);
+    border-radius: .6rem;
+    background: var(--ui-surface);
+    color: var(--ui-ink);
+    font-size: .875rem;
+    font-weight: 600;
+}
+.app-pagination button:hover:not(:disabled) { background: var(--ui-tint); }
+.app-feedback {
+    border-radius: .75rem;
+    padding: .75rem 1rem;
+    background: var(--ui-tint);
+    color: var(--ui-muted);
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+.app-feedback:is([role="alert"], [data-tone="error"]) { background: var(--ui-error-bg); color: var(--ui-error-ink); }
+.app-feedback[hidden] { display: none; }
+.app-page :where(.semester-table-scroll, .overflow-x-auto) { max-inline-size: 100%; overscroll-behavior-inline: contain; }
+.app-semester-select { max-inline-size: 100%; }
+
+.dialog-compact { --dialog-width: 440px; }
+.dialog-form { --dialog-width: 560px; }
+.dialog-detail { --dialog-width: 760px; }
+.dialog-wide { --dialog-width: 880px; }
+.dialog-management { --dialog-width: 1100px; }
+.app-page dialog {
+    inline-size: min(var(--dialog-width, 560px), calc(100% - 2rem));
+    max-inline-size: var(--dialog-width, 560px);
+    max-block-size: min(90dvh, calc(100dvh - 2rem));
+    margin: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.app-overlay > :first-child {
+    inline-size: min(100%, var(--dialog-width, 560px));
+    max-inline-size: 100%;
+    max-block-size: min(90dvh, calc(100dvh - 2rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+@media (max-width: 767px) {
+    .app-shell > aside { position: static; inline-size: auto; block-size: auto; }
+    .app-shell > aside > :first-child { padding-block: .8rem; }
+    .app-shell > aside nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .2rem .4rem; padding-block: .55rem; }
+    .app-shell > aside nav .hidden { display: none; }
+    .app-shell > aside nav > a:not(.hidden) { margin: 0; min-block-size: 2.5rem; padding: .45rem .65rem; }
+    .app-shell > aside nav > div:not(.hidden) { grid-column: 1 / -1; margin-block: .25rem; }
+    .app-shell > aside > :last-child { padding-block: .45rem; }
+    .app-shell > main { margin-inline-start: 0; min-block-size: auto; }
+    .app-shell > main > header > .flex, .app-shell > main > .flex { flex-wrap: wrap; gap: .75rem; }
+    .app-shell > main > header > .px-8, .app-shell > main > .px-8 { padding-inline: 1rem; }
+    .app-shell > main :where(.flex.items-center.justify-between) { flex-wrap: wrap; gap: .5rem; }
+    .app-shell .semester-controls > label:first-child { flex: 1 1 100%; min-inline-size: 0; }
+    .app-page :is(main, dialog) .app-semester-select { inline-size: 100%; font-size: .875rem; padding-inline: .4rem; }
+    .app-shell .app-semester-heading { padding-inline: .75rem; }
+    .app-page :where(main, dialog, .app-overlay) :where(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) { font-size: 1rem; }
+}
+
+@media (max-width: 359px) {
+    .app-shell .app-semester-heading { padding-inline: .5rem; }
+    .app-page main .app-semester-heading .app-semester-select { font-size: .8125rem; }
+}
+
+@media screen {
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page {
+        --ui-surface: #192822;
+        --ui-tint: #233a2e;
+        --ui-ink: #edf7ef;
+        --ui-muted: #bfcec4;
+        --ui-edge: #667f70;
+        --ui-accent: #8ee7ac;
+        --ui-error-bg: #48272a;
+        --ui-error-ink: #fecaca;
+        background: #101c16;
+        color: var(--ui-ink);
+        color-scheme: dark;
+    }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(.bg-white, .bg-white\/95, [class~="bg-[#F3F7F3]"], [class~="bg-[#F4F5F3]"]) { background-color: var(--ui-surface); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(.bg-gray-50, .bg-green-50, .bg-gray-100, .hover\:bg-gray-50:hover) { background-color: var(--ui-tint); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(.text-gray-900, .text-gray-800, .text-gray-700) { color: var(--ui-ink); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(.text-gray-600, .text-gray-500, .text-gray-400) { color: var(--ui-muted); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(.border-gray-100, .border-gray-200, .border-gray-300, .border-green-200) { border-color: #3d5649; }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is([class~="text-[#006B21]"], .text-green-700) { color: var(--ui-accent); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(.text-red-600, .text-red-700) { color: var(--ui-error-ink); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(.bg-red-50) { background-color: var(--ui-error-bg); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is([class~="bg-[#F5C400]"], .bg-yellow-100, .bg-yellow-50) { color: #302408; }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(main, dialog, .app-overlay)
+        :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+        background-color: #14251c;
+        color: var(--ui-ink);
+        border-color: var(--ui-edge);
+    }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(input, textarea)::placeholder { color: #afc2b4; }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page dialog { background: var(--ui-surface); color: var(--ui-ink); border-color: var(--ui-edge); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page :where(dialog, .app-overlay, main)
+        :is(.app-feedback, #pageReliabilityStatus, #offlineAdvisory) { background: var(--ui-tint); color: var(--ui-muted); }
+    :root:is([data-theme="dark"], .dark:not([data-theme])) .app-page .app-feedback:is([role="alert"], [data-tone="error"]) {
+        background: var(--ui-error-bg);
+        color: var(--ui-error-ink);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    @supports (transition-behavior: allow-discrete) {
+        .app-page dialog {
+            opacity: 0;
+            transform: translateY(.45rem);
+            transition: opacity 190ms ease, transform 190ms ease, overlay 190ms allow-discrete, display 190ms allow-discrete;
+        }
+        .app-page dialog[open] { opacity: 1; transform: none; }
+        .app-page dialog::backdrop {
+            background-color: rgb(0 0 0 / 45%);
+            opacity: 0;
+            transition: opacity 190ms ease, overlay 190ms allow-discrete, display 190ms allow-discrete;
+        }
+        .app-page dialog[open]::backdrop { opacity: 1; }
+        @starting-style {
+            .app-page dialog[open] { opacity: 0; transform: translateY(.45rem); }
+            .app-page dialog[open]::backdrop { opacity: 0; }
+        }
+    }
+    @supports ((transition-behavior: allow-discrete) and (interactivity: inert)) {
+        .app-overlay {
+            opacity: 1;
+            transition: opacity 190ms ease, display 190ms allow-discrete;
+        }
+        .app-overlay.hidden { opacity: 0; interactivity: inert; pointer-events: none; }
+        .app-overlay > :first-child { transition: transform 190ms ease; }
+        .app-overlay.hidden > :first-child { transform: translateY(.45rem); }
+        @starting-style {
+            .app-overlay:not(.hidden) { opacity: 0; }
+            .app-overlay:not(.hidden) > :first-child { transform: translateY(.45rem); }
+        }
+    }
+}

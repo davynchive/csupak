@@ -22,10 +22,13 @@
             main { margin-left: 0 !important; }
         }
     </style>
+    <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/semesters.css">
+    <link rel="stylesheet" href="../css/app-ui.css">
 </head>
 
 
-<body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
+<body class="app-page app-shell min-h-screen bg-[#F4F5F3] text-[#1F2933]">
 
 
     <!-- =====================================================
@@ -49,9 +52,9 @@
         </div>
 
 
-        <nav class="flex-1 px-3 py-5">
+        <nav aria-label="Main navigation" class="flex-1 px-3 py-5">
 
-            <a
+            <a aria-current="page"
                 href="dashboard.html"
                 class="mb-1 flex items-center rounded-lg bg-white/15 px-4 py-2.5 text-sm font-semibold"
             >
@@ -192,6 +195,15 @@
         ====================================================== -->
 
         <div class="px-8 py-7">
+            <p id="semesterBanner" class="semester-banner" role="status" hidden>
+                No semester is active. Historical records are available.
+                <a href="settings.html#semesters" hidden>Manage semesters</a>
+            </p>
+            <div class="semester-controls">
+                <label>Semester <select id="reportSemester" class="app-semester-select" disabled></select></label>
+                <label>Reporting period <select id="reportMonth" disabled></select></label>
+            </div>
+
 
 
             <!-- =================================================
@@ -212,33 +224,17 @@
                     <div>
 
                         <h3 class="text-xl font-bold text-gray-900">
-                            Monthly Violations
+                            Violation Report
                         </h3>
 
                         <p class="mt-1 text-sm text-gray-500">
-                            Summary of violations recorded during the selected month in the active semester.
+                            Summary of violations for the selected semester and reporting period.
                         </p>
 
                     </div>
 
 
-                    <div>
 
-                        <label
-                            for="reportMonth"
-                            class="mb-1 block text-xs font-semibold text-gray-500"
-                        >
-                            Month
-                        </label>
-
-                        <select
-                            id="reportMonth"
-                            class="min-w-48 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
-                        >
-                            <option value="">Loading report periods...</option>
-                        </select>
-
-                    </div>
 
                 </div>
 
@@ -271,7 +267,7 @@
                                 id="reportMonthTitle"
                                 class="mt-0.5 text-xl font-bold text-white"
                             >
-                                Selected Month
+                                Selected Period
                             </h4>
 
                         </div>
@@ -502,7 +498,7 @@
                             </h3>
 
                             <p class="mt-1 text-sm text-gray-500">
-                                Latest violations for the selected month
+                                Latest violations for the selected reporting period
                             </p>
 
                         </div>
@@ -551,8 +547,8 @@
     ====================================================== -->
 
     <div
-        id="collegeModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
+        id="collegeModal" role="dialog" aria-modal="true" aria-labelledby="modalCollegeName" data-keyboard-dialog
+        class="dialog-detail app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
     >
 
         <div
@@ -580,14 +576,14 @@
                         id="modalCollegeMonth"
                         class="mt-1 text-sm text-gray-500"
                     >
-                        Selected Month
+                        Selected Period
                     </p>
 
                 </div>
 
 
                 <button
-                    id="closeCollegeModal"
+                    id="closeCollegeModal" data-dialog-close aria-label="Close dialog"
                     type="button"
                     class="text-xl text-gray-400 hover:text-gray-700"
                 >
@@ -673,8 +669,10 @@
         src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
     ></script>
 
+    <script src="../js/notifications.js"></script>
     <script src="../js/supabase.js"></script>
     <script src="../js/auth.js"></script>
+    <script src="../js/semesters.js"></script>
     <script src="../js/dashboard.js"></script>
 
 </body>

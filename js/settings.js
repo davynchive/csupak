@@ -81,7 +81,7 @@ function showAccountSaveError(error, status) {
     if (category === "permission") {
         showAccountStatus("You do not have permission to update your profile.");
     } else if (failure.code === "22023") {
-        showAccountStatus("Full name must contain 2–100 characters.");
+        showAccountStatus("Full name must contain 2 to 100 characters.");
     } else {
         showAccountStatus(message);
     }
@@ -123,7 +123,8 @@ async function saveMyAccount(event) {
 
         settingsAccount.profile.full_name = result.data;
         accountFullName.value = result.data;
-        showAccountStatus("Your full name was updated.");
+        showAccountStatus("");
+        showToast("Your full name was updated.", "success");
     } catch (error) {
         showAccountSaveError(error);
     } finally {
@@ -160,6 +161,7 @@ async function initializeSettings() {
     document.getElementById("systemAdministration").hidden = !isAdmin;
     document.getElementById("personalSettings").hidden = false;
     showPageStatus("");
+    if (isAdmin && location.hash === "#semesters") document.getElementById("openSemesters").click();
 }
 
 initializeSettings();

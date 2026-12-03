@@ -51,7 +51,7 @@
         @media (min-width:768px) { .complaint-college-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
         @media (min-width:1024px) { .complaint-college-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
         @media (min-width:1280px) { .complaint-college-grid { grid-template-columns:repeat(5,minmax(0,1fr)); } }
-        #complaintCollegeBreakdownModal { width:calc(100% - 32px); max-width:1100px; max-height:90vh; padding:0; border:0; border-radius:16px; margin:auto; }
+        #complaintCollegeBreakdownModal { padding:0; border:0; border-radius:16px; }
         #complaintCollegeBreakdownModal::backdrop { background:rgb(0 0 0 / 50%); }
         .complaint-breakdown-shell { display:flex; flex-direction:column; max-height:90vh; }
         #complaintCollegeBreakdownContent { overflow:auto; padding:0 20px 20px; min-height:0; }
@@ -71,10 +71,14 @@
         }
         #complaintNotesModal::backdrop { background:rgb(0 0 0 / 50%); }
     </style>
+    <link rel="stylesheet" href="../css/record-writes.css">
+    <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/interview-tracking.css">
+    <link rel="stylesheet" href="../css/app-ui.css">
 </head>
 
 
-<body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
+<body class="app-page app-shell min-h-screen bg-[#F4F5F3] text-[#1F2933]">
 
 
     <!-- SIDEBAR -->
@@ -95,7 +99,7 @@
         </div>
 
 
-        <nav class="flex-1 px-3 py-5">
+        <nav aria-label="Main navigation" class="flex-1 px-3 py-5">
 
             <a
                 href="dashboard.html"
@@ -137,7 +141,7 @@
             </a>
 
 
-            <a
+            <a aria-current="page"
                 href="complaint-tracking.html"
                 class="hidden mb-1 flex items-center rounded-lg bg-white/15 px-4 py-2.5 text-sm font-semibold"
                 id="complaintTrackingNav"
@@ -345,6 +349,7 @@
                 <input
                     id="searchInput"
                     type="text"
+                    maxlength="200"
                     placeholder="Search complaints..."
                     class="rounded-xl border border-gray-300 px-4 py-2.5 text-sm"
                 >
@@ -386,7 +391,7 @@
 
     </main>
 
-    <dialog id="complaintNotesModal" aria-labelledby="complaintNotesTitle" style="width:calc(100% - 32px);max-width:560px;max-height:90vh;padding:0;border:0;border-radius:16px;margin:auto;">
+    <dialog id="complaintNotesModal" aria-labelledby="complaintNotesTitle" style="padding:0;border:0;border-radius:16px;" class="dialog-form">
         <form id="complaintNotesForm" class="p-5" style="max-height:90vh;overflow:auto;">
             <div class="mb-3 flex items-center justify-between gap-3">
                 <h3 id="complaintNotesTitle" class="text-lg font-bold text-[#006B21]">On-going Remarks / Notes</h3>
@@ -403,7 +408,7 @@
         </form>
     </dialog>
 
-    <dialog id="complaintCollegeBreakdownModal" aria-labelledby="complaintCollegeBreakdownTitle">
+    <dialog id="complaintCollegeBreakdownModal" aria-labelledby="complaintCollegeBreakdownTitle" class="dialog-management">
         <div class="complaint-breakdown-shell">
             <div class="flex items-start justify-between gap-4 p-5">
                 <div><h3 id="complaintCollegeBreakdownTitle" class="text-lg font-bold text-[#006B21]">Category Breakdown by Complainant's College</h3>
@@ -415,44 +420,14 @@
     </dialog>
 
 
-<!-- STATUS NOTIFICATION -->
-<div id="statusNotification" class="hidden">
-    Updated Successfully
-</div>
 
-<!-- ADD CALL SLIP NOTIFICATION -->
-<div id="callSlipNotification" class="call-slip-notification hidden"
-     role="status" aria-live="polite">
-
-    <div class="call-slip-notification-icon">✓</div>
-
-    <div class="call-slip-notification-content">
-        <p class="call-slip-notification-title">
-            Call Slip Added
-        </p>
-
-        <p class="call-slip-notification-message">
-            Call Slip saved successfully.
-        </p>
-    </div>
-
-    <button
-        type="button"
-        id="closeCallSlipNotification"
-        class="call-slip-notification-close"
-        aria-label="Close notification"
-    >
-        &times;
-    </button>
-
-</div>
 
 
 <!-- CALL SLIP MODAL -->
 
 
     <div id="complaintHistoryModal" role="dialog" aria-modal="true" aria-labelledby="complaintHistoryTitle"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4">
+        class="dialog-detail app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4">
         <div class="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
             style="max-height: 90vh; max-height: min(90dvh, calc(100dvh - 2rem));">
             <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4" style="flex-shrink: 0;">
@@ -468,7 +443,7 @@
     <!-- FULL COMPLAINT DETAILS MODAL -->
     <div
         id="fullDetailsModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
+        class="dialog-wide app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="fullDetailsTitle"
@@ -490,8 +465,8 @@
 
     <!-- CALL SLIP MODAL -->
     <div
-        id="callSlipModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
+        id="callSlipModal" role="dialog" aria-modal="true" aria-labelledby="trackingCallSlipTitle" data-keyboard-dialog
+        class="dialog-form app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
     >
 
         <div class="w-full max-w-xl rounded-2xl bg-white shadow-xl">
@@ -504,7 +479,7 @@
                         Complaint Call Slip
                     </p>
 
-                    <h3 class="mt-1 text-lg font-bold">
+                    <h3 id="trackingCallSlipTitle" class="mt-1 text-lg font-bold">
                         Add Call Slip
                     </h3>
 
@@ -512,7 +487,7 @@
 
 
                 <button
-                    id="closeCallSlipModal"
+                    id="closeCallSlipModal" data-dialog-close aria-label="Close dialog"
                     type="button"
                     class="text-2xl text-gray-400"
                 >
@@ -713,8 +688,11 @@
 
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="../js/notifications.js"></script>
     <script src="../js/supabase.js"></script>
     <script src="../js/auth.js"></script>
+    <script src="../js/record-writes.js"></script>
+    <script src="../js/interview-tracking.js"></script>
     <script src="../js/complaint-tracking.js"></script>
 
 </body>

@@ -61,7 +61,10 @@ async function run(task, form, message) {
         for (const control of controls) control.disabled = false;
         busy = false;
     }
-    if (result) render(result, Boolean(form));
+    if (result) {
+        render(result, Boolean(form));
+        if (form && result.mode === "success") showToast("Account setup complete.", "success");
+    }
 }
 
 window.addEventListener("pagehide", clearPasswords);

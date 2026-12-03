@@ -22,7 +22,7 @@ function showPageStatus(message) {
     if (!element) {
         element = document.createElement("p");
         element.id = "pageReliabilityStatus";
-        element.className = "mx-8 my-3 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700";
+        element.className = "app-feedback mx-8 my-3";
         element.setAttribute("role", "status");
         (document.querySelector("main") || document.body).prepend(element);
     }
@@ -45,6 +45,44 @@ function updateOfflineAdvisory() {
 window.addEventListener("offline", updateOfflineAdvisory);
 window.addEventListener("online", updateOfflineAdvisory);
 updateOfflineAdvisory();
+
+// These legacy overlays use the hidden class instead of a native dialog.
+for (const panel of document.querySelectorAll("[data-keyboard-dialog]")) {
+    const close = panel.querySelector("[data-dialog-close]");
+    const visible = () => !panel.classList.contains("hidden");
+    let wasOpen = visible();
+    let opener;
+    new MutationObserver(() => {
+        const open = visible();
+        if (open === wasOpen) return;
+        wasOpen = open;
+        if (open) {
+            opener = panel.contains(document.activeElement) ? null : document.activeElement;
+            if (opener) close.focus();
+        } else if (opener?.isConnected &&
+            (panel.contains(document.activeElement) || document.activeElement === document.body)) {
+            opener.focus();
+        }
+    }).observe(panel, { attributes: true, attributeFilter: ["class"] });
+
+    window.addEventListener("keydown", event => {
+        if (!visible() || event.defaultPrevented || document.querySelector("dialog:modal")) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            close.click();
+        } else if (event.key === "Tab") {
+            const controls = [...panel.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex='0']")]
+                .filter(control => control.getClientRects().length && control.tabIndex >= 0);
+            const first = controls[0], last = controls.at(-1);
+            if (!first) return;
+            const active = document.activeElement;
+            if (!panel.contains(active) || (event.shiftKey ? active === first : active === last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            }
+        }
+    });
+}
 
 function requireUserResult(result) {
     if (result.error) {
@@ -84,7 +122,7 @@ async function logout() {
         window.location.href = "../index.html";
         return true;
     } catch (error) {
-        showPageStatus(safeNetworkMessage(error, "Unable to sign out. Please try again."));
+        showToast(safeNetworkMessage(error, "Unable to sign out. Please try again."), "error");
         return false;
     } finally {
         logoutPending = false;

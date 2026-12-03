@@ -202,7 +202,10 @@ function refreshSecurityAccount() {
         syncSecurityEmail(user);
         const confirmed = pendingSecurityEmail && canonicalEmail(user.email) === canonicalEmail(pendingSecurityEmail);
         pendingSecurityEmail = user.new_email ?? "";
-        if (confirmed) showSecurityStatus(emailChangeStatus, "Your email address was updated.");
+        if (confirmed) {
+            showSecurityStatus(emailChangeStatus, "");
+            showToast("Your email address was updated.", "success");
+        }
         else if (pendingSecurityEmail) showSecurityStatus(emailChangeStatus, pendingEmailNotice);
         showSecurityStatus(securityAccountStatus, "");
         securityReady = true;
@@ -256,7 +259,8 @@ securityEmailForm.addEventListener("submit", event => {
         securityNewEmail.value = "";
         const completed = canonicalEmail(updatedUser.email) === canonicalEmail(email);
         pendingSecurityEmail = completed ? "" : email;
-        showSecurityStatus(emailChangeStatus, completed ? "Your email address was updated." : pendingEmailNotice);
+        showSecurityStatus(emailChangeStatus, completed ? "" : pendingEmailNotice);
+        showToast(completed ? "Your email address was updated." : "Confirm your email change to finish.", completed ? "success" : "info");
     });
 });
 
@@ -308,7 +312,8 @@ securityPasswordForm.addEventListener("submit", event => {
         clearSecurityPasswords(securityPasswordForm);
         securityNonce.value = "";
         securityNonceFields.hidden = true;
-        showSecurityStatus(passwordChangeStatus, "Your password was updated.");
+        showSecurityStatus(passwordChangeStatus, "");
+        showToast("Your password was updated.", "success");
     });
 });
 

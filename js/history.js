@@ -233,7 +233,7 @@ function appendHistoryPagination(container, total, page, onPage, unit) {
     if (!total) return;
     const pageCount = Math.ceil(total / HISTORY_PAGE_SIZE);
     const controls = document.createElement("div");
-    controls.className = "mt-4 flex flex-wrap items-center justify-between gap-3";
+    controls.className = "app-pagination";
     controls.setAttribute("aria-label", unit + " pagination");
     const label = document.createElement("p");
     label.className = "text-sm text-gray-600";
@@ -599,7 +599,7 @@ function renderSearchResults() {
     ) {
 
         searchResults.innerHTML =
-            "<div class=\"rounded-xl bg-gray-50 px-4 py-10 text-center\">" +
+            "<div class=\"app-feedback text-center\">" +
                 "<p class=\"text-sm text-gray-500\">" +
                     "No matching student was found." +
                 "</p>" +
@@ -866,8 +866,10 @@ async function loadStudentHistory(student) {
                 semesters (
                     id,
                     name,
+                    academic_year,
                     start_date,
-                    end_date
+                    end_date,
+                    is_active
                 )
                 `, { count: "exact" })
             .eq("student_id", student.id)
@@ -1002,84 +1004,15 @@ function displayStudentSummary(
 ===================================================== */
 
 function populateSemesterFilter() {
-
-    semesterFilter.innerHTML =
-        "";
-
-
-    const allOption =
-        document.createElement(
-            "option"
-        );
-
-
-    allOption.value =
-        "";
-
-
-    allOption.textContent =
-        "All Semesters";
-
-
-    semesterFilter.appendChild(
-        allOption
+    const terms = new Map();
+    for (const violation of selectedStudentViolations) {
+        const term = violation.semesters;
+        if (term) terms.set(term.id, term);
+    }
+    semesterFilter.replaceChildren(
+        new Option("All Semesters", ""),
+        ...semesters.newestFirst(terms.values()).map(semesters.option)
     );
-
-
-    const semesters = {};
-
-
-    selectedStudentViolations.forEach(
-        function (violation) {
-
-            if (
-                violation.semesters
-            ) {
-
-                semesters[
-                    violation.semesters.id
-                ] =
-                    violation.semesters.name;
-            }
-        }
-    );
-
-
-    Object.keys(
-        semesters
-    )
-        .sort(
-            function (a, b) {
-
-                return Number(b) -
-                    Number(a);
-            }
-        )
-        .forEach(
-            function (semesterId) {
-
-                const option =
-                    document.createElement(
-                        "option"
-                    );
-
-
-                option.value =
-                    semesterId;
-
-
-                option.textContent =
-                    semesters[
-                        semesterId
-                    ];
-
-
-                semesterFilter
-                    .appendChild(
-                        option
-                    );
-            }
-        );
 }
 
 
@@ -1121,9 +1054,7 @@ function renderHistory() {
     if (historyLoading || !historyComplete) {
         historyRecords.innerHTML = "";
         const message = document.createElement("p");
-        message.className = historyLoadError
-            ? "rounded-xl bg-red-50 px-4 py-10 text-center text-sm text-red-600"
-            : "rounded-xl bg-gray-50 px-4 py-10 text-center text-sm text-gray-500";
+        message.className = "app-feedback text-center";
         message.textContent = historyLoadError || (historyLoading
             ? "Loading violation history..." : "Violation history is not loaded.");
         if (historyLoadError) message.setAttribute("role", "alert");
@@ -1147,7 +1078,7 @@ function renderHistory() {
     ) {
 
         historyRecords.innerHTML =
-            "<div class=\"rounded-xl bg-gray-50 px-4 py-10 text-center\">" +
+            "<div class=\"app-feedback text-center\">" +
                 "<p class=\"text-sm text-gray-500\">" +
                     "No violation records for the selected semester." +
                 "</p>" +
@@ -1315,7 +1246,7 @@ function createHistoryRecord(
         createDetail(
             "Semester",
             violation.semesters
-                ? violation.semesters.name
+                ? semesters.label(violation.semesters)
                 : "No semester"
         )
     );

@@ -15,10 +15,14 @@
         rel="stylesheet"
         href="../src/output.css"
     >
+    <link rel="stylesheet" href="../css/record-writes.css">
+    <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/semesters.css">
+    <link rel="stylesheet" href="../css/app-ui.css">
 </head>
 
 
-<body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
+<body class="app-page app-shell min-h-screen bg-[#F4F5F3] text-[#1F2933]">
 
 
     <!-- =====================================================
@@ -42,7 +46,7 @@
         </div>
 
 
-        <nav class="flex-1 px-3 py-5">
+        <nav aria-label="Main navigation" class="flex-1 px-3 py-5">
 
             <a
                 href="dashboard.html"
@@ -60,7 +64,7 @@
             </a>
 
 
-            <a
+            <a aria-current="page"
                 href="violations.html"
                 class="mb-1 flex items-center rounded-lg bg-white/15 px-4 py-2.5 text-sm font-semibold"
             >
@@ -198,6 +202,15 @@
             class="hidden px-8 py-7"
         >
 
+
+            <p id="semesterBanner" class="semester-banner" role="status" hidden>
+                No semester is active. Historical records are available.
+                <a href="settings.html#semesters" hidden>Manage semesters</a>
+            </p>
+            <div class="semester-controls">
+                <label>Semester <select id="reportSemester" class="app-semester-select" disabled></select></label>
+                <label>Reporting period <select id="violationPeriod" disabled></select></label>
+            </div>
 
             <!-- =================================================
                  FILTERS
@@ -369,17 +382,9 @@
 
     </main>
 
-    <!-- STATUS NOTIFICATION -->
-<!-- STATUS NOTIFICATION -->
-<div
-    id="statusNotification"
-    class="hidden"
->
-    Updated Successfully
-</div>
 
     <div id="statusHistoryModal" role="dialog" aria-modal="true" aria-labelledby="statusHistoryTitle"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4">
+        class="dialog-detail app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4">
         <div class="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
             style="max-height: 90vh; max-height: min(90dvh, calc(100dvh - 2rem));">
             <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4" style="flex-shrink: 0;">
@@ -397,8 +402,8 @@
     ====================================================== -->
 
     <div
-        id="photoModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4"
+        id="photoModal" role="dialog" aria-modal="true" aria-labelledby="photoModalName" data-keyboard-dialog
+        class="dialog-wide app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4"
     >
 
         <div
@@ -428,7 +433,7 @@
 
 
                 <button
-                    id="closePhotoModal"
+                    id="closePhotoModal" data-dialog-close aria-label="Close dialog"
                     type="button"
                     class="text-2xl text-gray-400 hover:text-gray-700"
                 >
@@ -465,8 +470,11 @@
         src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
     ></script>
 
+    <script src="../js/notifications.js"></script>
     <script src="../js/supabase.js"></script>
     <script src="../js/auth.js"></script>
+    <script src="../js/semesters.js"></script>
+    <script src="../js/record-writes.js"></script>
     <script src="../js/violations.js"></script>
 
 </body>

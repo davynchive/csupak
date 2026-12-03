@@ -5,6 +5,7 @@ const byId = id => document.getElementById(id);
 const dialog = byId("userManagementDialog");
 const title = byId("userManagementTitle");
 const actionDialog = byId("userActionDialog");
+const cancelProvisioningDialog = byId("cancelProvisioningDialog");
 const filters = byId("userRosterFilters");
 const addForm = byId("addUserForm");
 const actionForm = byId("userActionForm");
@@ -62,9 +63,9 @@ const roster = createPager(cursor => adminRequest({
     return page;
 }), renderRoster);
 const interrupted = createPager(cursor => adminRequest({
-    action: "list_interrupted_provisioning", ...(cursor ? { cursor } : {})
+    action: "list_pending_provisioning", ...(cursor ? { cursor } : {})
 }).then(page => {
-    if (!Array.isArray(page.requests)) throw adminError();
+    if (!Array.isArray(page.requests) || !Number.isSafeInteger(page.total) || page.total < page.requests.length) throw adminError();
     return page;
 }), renderInterrupted);
 
@@ -97,7 +98,7 @@ function renderRoster(state) {
         status.append(badge);
         if (mode === "manage" && user.accountState === "setup_pending") {
             const copy = user.setupOperationId ? ({ requested: "Setup email requested", not_requested: "Setup email not requested",
-                outcome_unknown: "Setup email outcome unknown" })[user.setupEmailState] : "Only the provisioning administrator can resend setup.";
+                outcome_unknown: "Setup email outcome unknown" })[user.setupEmailState] : "The provisioning or recovery administrator can resend setup.";
             status.append(element("p", copy, "um-muted"));
         }
         row.append(identity, element("p", settingsRoleLabels[user.role], "um-muted"), status);
@@ -111,14 +112,54 @@ function renderRoster(state) {
     }
 }
 
+const reviewMessages = {
+    unavailable: "This request is no longer unfinished. Check the current roster.",
+    cancelled: "Request cancelled. Its email reservation was released.",
+    auth_conflict: "An Auth account, email conflict, or existing profile needs review. The reservation is still held.",
+    auth_matched: "The reserved Auth account was verified. Resume to finish setup.",
+    auth_not_found: "No matching Auth account was found. If creation was attempted, it may still complete. The reservation is held.",
+    cancellation_blocked: "Auth creation has started. Verify or resume the request before taking further action.",
+    recovery_busy: "Another administrator is working on this request. Wait a minute before trying again.",
+};
+let pendingReviewId;
+let pendingReviewBusy = false;
+
+async function reviewPending(operationId, intent) {
+    if (pendingReviewBusy) return;
+    const actor = actorId;
+    pendingReviewBusy = true;
+    setText("pendingReviewStatus", intent === "verify" ? "Verifying the Auth outcome…" : "Cancelling the request…");
+    try {
+        const result = await adminRequest({ action: "review_provisioning", intent, operationId });
+        if (actor !== actorId || !dialog.open || mode !== "manage") return;
+        const message = reviewMessages[result.outcome];
+        if (result.operationId !== operationId || !message) throw adminError();
+        setText("pendingReviewStatus", message);
+        if (result.outcome === "cancelled") {
+            showToast(message, "success");
+            interrupted.reset();
+            void interrupted.load();
+        }
+    } catch (error) {
+        if (actor === actorId && dialog.open && mode === "manage") setText("pendingReviewStatus", error.message);
+    } finally {
+        pendingReviewBusy = false;
+    }
+}
+
 function renderInterrupted(state) {
     const result = renderPaging("interrupted", state);
+    const section = byId("unfinishedRequests");
     const list = byId("interruptedRequestsList");
     list.replaceChildren();
+    section.hidden = mode !== "manage" || Boolean(result && !result.requests.length && !state.page && !state.hasNext);
+    if (section.hidden) section.open = false;
+    else if (state.error) section.open = true;
+    setText("unfinishedRequestsCount", state.loading ? "(Loading…)" : state.error ? "(Unavailable)" : `(${result.total})`);
     byId("interruptedPrevious").hidden = !result || !state.page;
     byId("interruptedNext").hidden = !result || !state.hasNext;
-    setText("interruptedRequestsStatus", state.loading ? "Loading interrupted requests…" : state.error?.message ||
-        (result.requests.length ? "Resume a request using its original details." : "No interrupted requests on this page."));
+    setText("interruptedRequestsStatus", state.loading ? "Loading unfinished requests…" : state.error?.message ||
+        (result.requests.length ? "Resume a request using its original details." : "No unfinished requests on this page."));
     if (!result) return;
     for (const request of result.requests) {
         const row = element("li", "", "um-row");
@@ -126,12 +167,21 @@ function renderInterrupted(state) {
         identity.append(element("p", request.fullName, "um-row-name"), element("p", request.email, "um-muted"));
         const resume = button("Review and resume", () => {
             if (addBusy) return;
-            setAddRequest({ action: "create_user", ...request });
-            byId("viewUsersAfterAdd").hidden = true;
+            openPanel("add");
+            setAddRequest({ action: "create_user", operationId: request.operationId, fullName: request.fullName,
+                email: request.email, role: request.role, recover: true });
+            byId("viewUsersAfterAdd").hidden = false;
             setText("addUserStatus", "This resumes the original request. No request has been sent yet.");
             createButton.focus();
         });
-        row.append(identity, element("p", settingsRoleLabels[request.role], "um-muted"), resume);
+        const controls = element("div", "", "um-actions");
+        controls.append(resume, button("Verify Auth outcome", () => void reviewPending(request.operationId, "verify")));
+        if (request.canCancel) controls.append(button("Cancel request", () => {
+            if (pendingReviewBusy) return;
+            pendingReviewId = request.operationId;
+            cancelProvisioningDialog.showModal();
+        }));
+        row.append(identity, element("p", settingsRoleLabels[request.role], "um-muted"), controls);
         list.append(row);
     }
 }
@@ -140,6 +190,7 @@ function openPanel(nextMode, trigger) {
     if (settingsAccount?.profile.role !== "oswe_admin") return;
     actorId = settingsAccount.userId;
     mode = nextMode;
+    dialog.dataset.mode = mode;
     if (trigger) opener = trigger;
     title.textContent = labels[mode];
     byId("userRosterPanel").hidden = mode === "add";
@@ -148,11 +199,15 @@ function openPanel(nextMode, trigger) {
     title.focus();
     roster.reset();
     interrupted.reset();
-    if (mode === "add") void interrupted.load();
-    else {
+    byId("unfinishedRequests").hidden = true;
+    byId("unfinishedRequests").open = false;
+    setText("pendingReviewStatus", "");
+    byId("interruptedRequestsList").replaceChildren();
+    if (mode !== "add") {
         filters.reset();
         currentFilters = {};
         void roster.load();
+        if (mode === "manage") void interrupted.load();
     }
 }
 
@@ -160,6 +215,12 @@ for (const control of document.querySelectorAll("[data-user-management]")) {
     control.addEventListener("click", () => openPanel(control.dataset.userManagement, control));
 }
 byId("viewUsersAfterAdd").addEventListener("click", () => openPanel("manage"));
+byId("keepProvisioningRequest").addEventListener("click", () => cancelProvisioningDialog.close());
+byId("confirmCancelProvisioning").addEventListener("click", () => {
+    const operationId = pendingReviewId;
+    cancelProvisioningDialog.close();
+    if (operationId) void reviewPending(operationId, "cancel");
+});
 byId("closeUserManagement").addEventListener("click", () => { if (!addBusy) dialog.close(); });
 dialog.addEventListener("cancel", event => { if (addBusy) event.preventDefault(); });
 dialog.addEventListener("close", () => {
@@ -214,22 +275,34 @@ addForm.addEventListener("submit", async event => {
     event.preventDefault();
     if (addBusy) return;
     const intent = newUserInput(...addFields.map(field => field.value));
-    if (!intent) { setText("addUserStatus", "Enter a full name of 2–100 characters, a valid email, and an eligible role."); return; }
+    if (!intent) { setText("addUserStatus", "Enter a full name of 2 to 100 characters, a valid email, and an eligible role."); return; }
     const request = journal.request(intent, addRequest?.operationId);
+    const recovering = addRequest?.recover === true;
     addBusy = true;
     const actor = actorId;
-    setAddRequest(request);
+    setAddRequest({ ...request, recover: recovering });
     setText("addUserStatus", "Submitting the account request…");
     byId("viewUsersAfterAdd").hidden = true;
     try {
-        const result = await adminRequest(request);
+        const result = await adminRequest(recovering ? {
+            action: "review_provisioning", intent: "recover", operationId: request.operationId,
+        } : request);
         if (result.operationId !== request.operationId) throw adminError();
-        if (result.provisioningState === "auth_outcome_unknown" && result.emailState === null) {
+        if (recovering && reviewMessages[result.outcome]) {
+            setText("addUserStatus", reviewMessages[result.outcome]);
+            if (result.outcome === "cancelled" || result.outcome === "unavailable") {
+                journal.finish(intent);
+                setAddRequest(null);
+                byId("viewUsersAfterAdd").hidden = false;
+            }
+        } else if (result.provisioningState === "auth_outcome_unknown" && result.emailState === null) {
             setText("addUserStatus", "Account creation is unconfirmed. Wait at least one minute, then resume the original request.");
+            showToast("The account creation outcome is unconfirmed.", "warning");
         } else if (result.provisioningState === "profile_ready" && emailOutcomeMessage(result.emailState)) {
             journal.finish(intent);
             setAddRequest(null);
             setText("addUserStatus", `The account is on the roster. ${emailOutcomeMessage(result.emailState)}`);
+            showToast("Account added to the roster.", "success");
             byId("viewUsersAfterAdd").hidden = false;
         } else throw adminError();
     } catch (error) {
@@ -242,10 +315,6 @@ addForm.addEventListener("submit", async event => {
     } finally {
         addBusy = false;
         syncAddForm();
-        if (actor === actorId && dialog.open && mode === "add") {
-            interrupted.reset();
-            void interrupted.load();
-        }
     }
 });
 
@@ -328,6 +397,13 @@ actionForm.addEventListener("submit", async event => {
         if (!resend && outcome !== "recovery_cooldown") journal.finish(intent);
         actionFinished = outcome !== "recovery_cooldown";
         setText("userActionStatus", message);
+        if (isMail) {
+            const tone = outcome === "requested" ? "success" : outcome === "onboarding_complete" ? "info" : "warning";
+            showToast(message, tone);
+        } else {
+            setText("userActionStatus", "");
+            showToast(message, outcome === "applied" ? "success" : "info");
+        }
         if (action === "update_name" && target.id === actor && outcome === "applied") {
             const profile = await getCurrentProfile({ id: actor });
             if (profile && actorId === actor) settingsAccount.profile.full_name = profile.full_name;
@@ -360,6 +436,7 @@ supabaseClient.auth.onAuthStateChange((event, session) => {
     setText("addUserStatus", "");
     byId("viewUsersAfterAdd").hidden = true;
     actionDialog.close();
+    cancelProvisioningDialog.close();
     dialog.close();
     byId("systemAdministration").hidden = true;
 });

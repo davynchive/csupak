@@ -266,84 +266,9 @@ const callRemarks =
 ===================================================== */
 
 let currentProfile = null;
-let savedComplaintId = null;
 let isSavingComplaint = false;
-let lastCallSlipIssue = "";
-
-// Availability is advisory; the database UNIQUE constraint is authoritative.
-const callNumberAvailability = new Map();
-let callAvailabilityToken = 0;
-let callAvailabilityMessage = null;
-function validCallNumber(value) { return ["1", "2", "3"].includes(String(value)) && value !== ""; }
-function callAvailabilityState(complaintId) { return callNumberAvailability.get(String(complaintId)); }
-function callAvailabilityNote(text) {
-    if (!callAvailabilityMessage) {
-        callAvailabilityMessage = document.createElement("p");
-        callAvailabilityMessage.className = "mt-2 text-xs text-gray-500";
-        callAvailabilityMessage.setAttribute("role", "status");
-        callNumber.insertAdjacentElement("afterend", callAvailabilityMessage);
-    }
-    callAvailabilityMessage.textContent = text;
-    callAvailabilityMessage.hidden = !text;
-}
-function applyCallAvailability(complaintId) {
-    const state = complaintId == null ? null : callAvailabilityState(complaintId);
-    const used = state?.used || new Set();
-    for (const option of callNumber.options) {
-        if (validCallNumber(option.value)) option.disabled = used.has(Number(option.value));
-    }
-    if (state?.ready && used.has(Number(callNumber.value))) callNumber.selectedIndex = -1;
-    const allUsed = state?.ready && used.size === 3;
-    callAvailabilityNote(state?.loading ? "Checking available call numbers..." : state?.error ?
-        "Call availability could not be checked. Try saving again to recheck before any insert." : allUsed ?
-        "All three call numbers are already recorded for this complaint." : used.size ?
-        "Already recorded: " + Array.from(used).sort().join(", ") + ". Please choose another available call." : "");
-    return {blocked: !!state && (!state.ready || state.loading || allUsed), allUsed};
-}
-async function readUsedCallNumbers(complaintId) {
-    const result = await supabaseClient.from("call_slips")
-        .select("call_number", {count:"exact"}).eq("complaint_id", complaintId)
-        .order("call_number", {ascending:true}).range(0, 3);
-    if (result.error) throw result.error;
-    if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) || result.count < 0 || result.count > 3 ||
-        result.data.length !== result.count) throw new Error("Incomplete call availability.");
-    const used = new Set();
-    for (const row of result.data) {
-        if (!row || !validCallNumber(row.call_number) || used.has(Number(row.call_number))) throw new Error("Invalid call availability.");
-        used.add(Number(row.call_number));
-    }
-    return used;
-}
-function callConflictMessage(number, used, uncertain = false) {
-    if (used?.size === 3) return uncertain ? "The save could not be confirmed, and all three call numbers are now recorded. Verify the existing calls in Interview Tracking." : "All three call numbers are already recorded for this complaint. Please use the existing calls.";
-    if (used?.has(number)) return uncertain ?
-        "The save could not be confirmed, but this call number is now recorded. Verify it in Interview Tracking before creating another call. It will not be inserted again." :
-        "This call number already exists for this complaint. Please choose another available call.";
-    return "Call Slip save could not be confirmed. Verify whether it was saved before submitting again.";
-}
-function confirmedCallSlip(row, complaintId, number) {
-    return row && ((typeof row.id === "number" && Number.isSafeInteger(row.id) && row.id > 0) ||
-        (typeof row.id === "string" && /^[1-9]\d*$/.test(row.id))) &&
-        String(row.complaint_id) === String(complaintId) && validCallNumber(row.call_number) && Number(row.call_number) === number;
-}
-
-async function refreshComplaintCallAvailability(complaintId) {
-    const token = ++callAvailabilityToken;
-    const key = String(complaintId);
-    const isCurrent = () => token === callAvailabilityToken && String(savedComplaintId) === key;
-    callNumberAvailability.set(key, {used:new Set(),ready:false,loading:true});
-    updateComplaintFormState();
-    try {
-        const used = await readUsedCallNumbers(complaintId);
-        if (!isCurrent()) return null;
-        callNumberAvailability.set(key, {used,ready:true,loading:false});
-        return used;
-    } catch (_) {
-        if (isCurrent()) callNumberAvailability.set(key, {used:new Set(),ready:false,loading:false,error:true});
-        return null;
-    } finally { if (isCurrent()) updateComplaintFormState(); }
-}
-
+let complaintSubmission;
+let refreshComplaintRecovery = () => {};
 
 function validateCallSlipFields() {
     const validDate = value => {
@@ -375,12 +300,11 @@ function validateCallSlipFields() {
 
 function updateComplaineeAffiliationField() {
     const isOthers = complaineeProgram.value === OTHERS_PROGRAM_VALUE;
-    const retry = savedComplaintId !== null;
 
     complaineeExternalAffiliationField.classList.toggle("hidden", !isOthers);
     complaineeIncidentRow.classList.toggle("has-external", isOthers);
     complaineeExternalAffiliation.required = isOthers;
-    complaineeExternalAffiliation.disabled = isSavingComplaint || retry || !isOthers;
+    complaineeExternalAffiliation.disabled = isSavingComplaint || !isOthers;
 
     if (!isOthers) {
         complaineeExternalAffiliation.value = "";
@@ -389,36 +313,25 @@ function updateComplaineeAffiliationField() {
 }
 
 function updateComplaintFormState() {
-    const retry = savedComplaintId !== null;
     [whatHappened, whoInvolved, incidentDatetime, locationInput, howHappened,
         otherDetails, complainantName, complainantStudentId, complainantYearLevel, complainantCourseId,
         complaineeProgram, complainantCellphone, complainantResidenceTel, complainantAddress, dateReported]
-        .forEach(field => { field.disabled = isSavingComplaint || retry; });
+        .forEach(field => { field.disabled = isSavingComplaint; });
     [callStudentName, callCourseYear, callDate, callNumber, scheduleType,
         scheduledDate, scheduledTime, callRemarks].forEach(field => { field.disabled = isSavingComplaint; });
     if (addCallSlipCheckbox) {
-        addCallSlipCheckbox.disabled = isSavingComplaint || retry;
-        if (retry) addCallSlipCheckbox.checked = true;
+        addCallSlipCheckbox.disabled = isSavingComplaint;
     }
-    if (callSlipFields) callSlipFields.classList.toggle("hidden", !(retry || (addCallSlipCheckbox && addCallSlipCheckbox.checked)));
-    complainantCourseId.disabled = isSavingComplaint || retry || !complaintCoursesReady;
-    complaineeProgram.disabled = isSavingComplaint || retry || !complaintCoursesReady;
+    if (callSlipFields) callSlipFields.classList.toggle("hidden", !addCallSlipCheckbox?.checked);
+    complainantCourseId.disabled = isSavingComplaint || !complaintCoursesReady;
+    complaineeProgram.disabled = isSavingComplaint || !complaintCoursesReady;
     updateComplaineeAffiliationField();
-    submitComplaintButton.disabled = isSavingComplaint || (!complaintInitReady && !retry);
-    submitComplaintButton.textContent = isSavingComplaint
-        ? (retry ? "Saving Call Slip..." : "Saving...") : (retry ? "Retry Call Slip" : "Save Complaint");
-    const availability = applyCallAvailability(savedComplaintId);
-    callNumber.disabled = isSavingComplaint || availability.blocked;
-    if (retry && availability.allUsed) submitComplaintButton.disabled = true;
+    submitComplaintButton.disabled = isSavingComplaint || !complaintInitReady;
+    submitComplaintButton.textContent = isSavingComplaint ? "Saving..." : "Save Complaint";
     clearFormButton.disabled = isSavingComplaint;
-    clearFormButton.textContent = retry ? "Start New Complaint" : "Clear";
 }
 
 function resetComplaintForm() {
-    callAvailabilityToken++;
-    callNumberAvailability.clear();
-    lastCallSlipIssue = "";
-    savedComplaintId = null;
     complaintForm.reset();
     for (const [field] of requiredComplaintFields()) field.setCustomValidity("");
     if (complaintCoursesReady) complainantCourseId.value = "";
@@ -427,11 +340,6 @@ function resetComplaintForm() {
     setToday();
     updateComplaintFormState();
 }
-
-function showCallSlipRetryMessage() {
-    showMessage("Complaint #" + savedComplaintId + " is already saved. " + (lastCallSlipIssue || "The Call Slip could not be created. Retry Call Slip will use this existing complaint."), false);
-}
-
 
 /* =====================================================
    ROLE DISPLAY
@@ -545,6 +453,7 @@ async function loadProfile() {
 
     currentProfile =
         profileResult.data;
+    complaintSubmission = createSubmissionSession("complaint", userResult.data.user.id);
 
 
     /*
@@ -785,79 +694,6 @@ function hideMessage() {
    CREATE CALL SLIP
 ===================================================== */
 
-async function createCallSlip(complaintId) {
-    lastCallSlipIssue = "";
-    if (!currentProfile || !["oswe_admin", "oswe_staff"].includes(currentProfile.role)) return false;
-    if (!validCallNumber(callNumber.value)) { lastCallSlipIssue = "Please select Call Number 1, 2, or 3."; return false; }
-    const number = Number(callNumber.value);
-    const payload = {
-
-                complaint_id:
-                    complaintId,
-
-                date:
-                    callDate.value,
-
-                student_name:
-                    callStudentName
-                        .value
-                        .trim() ||
-                    null,
-
-                course_year:
-                    callCourseYear
-                        .value
-                        .trim() ||
-                    null,
-
-                schedule_type:
-                    scheduleType.value ||
-                    null,
-
-                scheduled_date:
-                    scheduledDate.value ||
-                    null,
-
-                scheduled_time:
-                    scheduledTime.value ||
-                    null,
-
-                call_number:
-                    number,
-
-                remarks:
-                    callRemarks
-                        .value
-                        .trim() ||
-                    null,
-
-                received_by:
-                    currentProfile.full_name,
-
-                interview_status:
-                    null
-            };
-    const used = await refreshComplaintCallAvailability(complaintId);
-    if (!used) { lastCallSlipIssue = "Call availability could not be checked. Retry will recheck before saving."; return false; }
-    if (used.has(number)) { lastCallSlipIssue = callConflictMessage(number, used); return false; }
-    try {
-        const result = await supabaseClient.from("call_slips").insert(payload)
-            .select("id, complaint_id, call_number").single();
-        if (result.error) throw result.error;
-        if (!confirmedCallSlip(result.data, complaintId, number)) throw new Error("Insert not confirmed.");
-        // A read failure after confirmed insertion does not turn the successful write into a retry.
-        await refreshComplaintCallAvailability(complaintId);
-        return true;
-    } catch (error) {
-        const reconciled = await refreshComplaintCallAvailability(complaintId);
-        lastCallSlipIssue = error?.code === "23505" ?
-            (reconciled?.has(number) ? callConflictMessage(number, reconciled) : "A duplicate Call Slip was rejected. Recheck existing calls before choosing another number.") :
-            callConflictMessage(number, reconciled, true);
-        return false;
-    }
-}
-
-
 /* =====================================================
    SAVE COMPLAINT
 ===================================================== */
@@ -923,22 +759,9 @@ function validateComplaineeSelection() {
 async function saveComplaint(event) {
     event.preventDefault();
     if (isSavingComplaint) return;
-    if (!complaintInitReady && savedComplaintId === null) { showMessage(complaintInitReason, false); return; }
-    if (currentProfile.role !== "oswe_admin" && currentProfile.role !== "oswe_staff") {
-        showMessage("You do not have permission to add complaints.", false);
-        return;
-    }
-    const retry = savedComplaintId !== null;
-    if (retry) {
-        isSavingComplaint = true;
-        updateComplaintFormState();
-        let used;
-        try { used = await refreshComplaintCallAvailability(savedComplaintId); }
-        finally { isSavingComplaint = false; updateComplaintFormState(); }
-        if (!used) { lastCallSlipIssue = "Call availability could not be checked. Try again before saving."; showCallSlipRetryMessage(); return; }
-        if (used.size === 3) { lastCallSlipIssue = "All three call numbers are already recorded for this complaint."; showCallSlipRetryMessage(); return; }
-    }
-    const needsCallSlip = retry || (addCallSlipCheckbox && addCallSlipCheckbox.checked);
+    if (!complaintInitReady || !complaintSubmission) { showMessage(complaintInitReason, false); return; }
+    if (!["oswe_admin", "oswe_staff"].includes(currentProfile.role)) return;
+    const needsCallSlip = addCallSlipCheckbox?.checked;
     let incidentTimestamp = null;
     hideMessage();
     let selectedCourseId = null;
@@ -946,220 +769,209 @@ async function saveComplaint(event) {
     let selectedComplaineeExternalAffiliation = null;
     let courseYearSnapshot = null;
     let selectedCategory = null;
-    if (!retry) {
-        if (!validateRequiredComplaintFields()) return;
-        if (!complaintCoursesReady) {
-            showMessage("Courses are unavailable. Reload before saving a new complaint.", false);
-            return;
-        }
-        const complaineeSelection = validateComplaineeSelection();
-        if (!complaineeSelection) return;
-        selectedComplaineeCourseId = complaineeSelection.courseId;
-        selectedComplaineeExternalAffiliation = complaineeSelection.externalAffiliation;
-
-        selectedCourseId = complainantCourseId.value || null;
-        if (selectedCourseId !== null && !complaintCourseIds.has(selectedCourseId)) {
-            showMessage("Please select a course from the loaded list, or choose Unmapped / Not applicable.", false);
-            complainantCourseId.focus();
-            return;
-        }
-        if (!COMPLAINANT_YEAR_LEVELS.includes(complainantYearLevel.value)) {
-            showMessage("Please select a valid year level.", false);
-            complainantYearLevel.focus();
-            return;
-        }
-        courseYearSnapshot = selectedCourseId === null
-            ? complainantYearLevel.value
-            : complaintCourseCodes.get(selectedCourseId) + " - " + complainantYearLevel.value;
-        if (incidentDatetime.value) {
-            const value = incidentDatetime.value;
-            const match = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?$/.exec(value);
-            const incidentDate = new Date(value + "+08:00");
-            const manilaDate = new Date(incidentDate.getTime() + 8 * 60 * 60 * 1000);
-            if (!match || !Number.isFinite(incidentDate.getTime()) ||
-                manilaDate.getUTCFullYear() !== Number(match[1]) ||
-                manilaDate.getUTCMonth() + 1 !== Number(match[2]) ||
-                manilaDate.getUTCDate() !== Number(match[3])) {
-                showMessage("Please enter a valid incident date and time.", false);
-                incidentDatetime.focus();
-                return;
-            }
-            incidentTimestamp = incidentDate.toISOString();
-        }
-        selectedCategory = whatHappened.value;
-        if (!APPROVED_COMPLAINT_CATEGORIES.includes(selectedCategory)) {
-            showMessage("Please select a valid offense category.", false);
-            whatHappened.focus();
-            return;
-        }
-        const reportedDate = new Date(dateReported.value + "T00:00:00Z");
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateReported.value) || !Number.isFinite(reportedDate.getTime()) ||
-            reportedDate.toISOString().slice(0, 10) !== dateReported.value) {
-            showMessage("Please enter a valid date reported.", false);
-            dateReported.focus();
-            return;
-        }
-    }
-    if (needsCallSlip && !validateCallSlipFields()) {
-        if (retry) {
-            const detail = formMessage.textContent;
-            showMessage("Complaint #" + savedComplaintId + " is already saved. " + detail, false);
-        }
+    if (!validateRequiredComplaintFields()) return;
+    if (!complaintCoursesReady) {
+        showMessage("Courses are unavailable. Reload before saving a new complaint.", false);
         return;
     }
+    const complaineeSelection = validateComplaineeSelection();
+    if (!complaineeSelection) return;
+    selectedComplaineeCourseId = complaineeSelection.courseId;
+    selectedComplaineeExternalAffiliation = complaineeSelection.externalAffiliation;
+
+    selectedCourseId = complainantCourseId.value || null;
+    if (selectedCourseId !== null && !complaintCourseIds.has(selectedCourseId)) {
+        showMessage("Please select a course from the loaded list, or choose Unmapped / Not applicable.", false);
+        complainantCourseId.focus();
+        return;
+    }
+    if (!COMPLAINANT_YEAR_LEVELS.includes(complainantYearLevel.value)) {
+        showMessage("Please select a valid year level.", false);
+        complainantYearLevel.focus();
+        return;
+    }
+    courseYearSnapshot = selectedCourseId === null
+        ? complainantYearLevel.value
+        : complaintCourseCodes.get(selectedCourseId) + " - " + complainantYearLevel.value;
+    if (incidentDatetime.value) {
+        const value = incidentDatetime.value;
+        const match = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?$/.exec(value);
+        const incidentDate = new Date(value + "+08:00");
+        const manilaDate = new Date(incidentDate.getTime() + 8 * 60 * 60 * 1000);
+        if (!match || !Number.isFinite(incidentDate.getTime()) ||
+            manilaDate.getUTCFullYear() !== Number(match[1]) ||
+            manilaDate.getUTCMonth() + 1 !== Number(match[2]) ||
+            manilaDate.getUTCDate() !== Number(match[3])) {
+            showMessage("Please enter a valid incident date and time.", false);
+            incidentDatetime.focus();
+            return;
+        }
+        incidentTimestamp = incidentDate.toISOString();
+    }
+    selectedCategory = whatHappened.value;
+    if (!APPROVED_COMPLAINT_CATEGORIES.includes(selectedCategory)) {
+        showMessage("Please select a valid offense category.", false);
+        whatHappened.focus();
+        return;
+    }
+    const reportedDate = new Date(dateReported.value + "T00:00:00Z");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateReported.value) || !Number.isFinite(reportedDate.getTime()) ||
+        reportedDate.toISOString().slice(0, 10) !== dateReported.value) {
+        showMessage("Please enter a valid date reported.", false);
+        dateReported.focus();
+        return;
+    }
+    if (needsCallSlip && !validateCallSlipFields()) return;
     isSavingComplaint = true;
     updateComplaintFormState();
+    let operationId;
     try {
-        if (!retry) {
-    const result =
-        await supabaseClient.rpc(
-            "create_complaint_v2",
-            {
+        const record = {
+        p_what_happened:
+            selectedCategory,
 
-                p_what_happened:
-                    selectedCategory,
+        p_complaint_category:
+            selectedCategory,
 
-                p_complaint_category:
-                    selectedCategory,
+        p_who_involved:
+            whoInvolved
+                .value
+                .trim() ||
+            null,
 
-                p_who_involved:
-                    whoInvolved
-                        .value
-                        .trim() ||
-                    null,
+        p_incident_datetime:
+            incidentTimestamp,
 
-                p_incident_datetime:
-                    incidentTimestamp,
+        p_location:
+            locationInput
+                .value
+                .trim() ||
+            null,
 
-                p_location:
-                    locationInput
-                        .value
-                        .trim() ||
-                    null,
+        p_how_happened:
+            howHappened
+                .value
+                .trim() ||
+            null,
 
-                p_how_happened:
-                    howHappened
-                        .value
-                        .trim() ||
-                    null,
+        p_other_details:
+            otherDetails
+                .value
+                .trim() ||
+            null,
 
-                p_other_details:
-                    otherDetails
-                        .value
-                        .trim() ||
-                    null,
+        p_complainant_name:
+            complainantName
+                .value
+                .trim() ||
+            null,
 
-                p_complainant_name:
-                    complainantName
-                        .value
-                        .trim() ||
-                    null,
+        p_complainant_course_year_major:
+            courseYearSnapshot,
 
-                p_complainant_course_year_major:
-                    courseYearSnapshot,
+        p_complainant_student_id:
+            complainantStudentId
+                .value
+                .trim() ||
+            null,
 
-                p_complainant_student_id:
-                    complainantStudentId
-                        .value
-                        .trim() ||
-                    null,
+        p_complainant_address:
+            complainantAddress
+                .value
+                .trim() ||
+            null,
 
-                p_complainant_address:
-                    complainantAddress
-                        .value
-                        .trim() ||
-                    null,
+        p_complainant_residence_tel:
+            complainantResidenceTel
+                .value
+                .trim() ||
+            null,
 
-                p_complainant_residence_tel:
-                    complainantResidenceTel
-                        .value
-                        .trim() ||
-                    null,
+        p_complainant_cellphone:
+            complainantCellphone
+                .value
+                .trim() ||
+            null,
 
-                p_complainant_cellphone:
-                    complainantCellphone
-                        .value
-                        .trim() ||
-                    null,
+        p_date_reported:
+            dateReported.value,
 
-                p_date_reported:
-                    dateReported.value,
+        p_complainant_course_id:
+            selectedCourseId,
 
-                p_received_by:
-                    currentProfile.full_name,
+        p_complainee_course_id:
+            selectedComplaineeCourseId,
 
-                p_complainant_course_id:
-                    selectedCourseId,
-
-                p_complainee_course_id:
-                    selectedComplaineeCourseId,
-
-                p_complainee_external_affiliation:
-                    selectedComplaineeExternalAffiliation
-            }
-        );
-            if (result.error) {
-                console.error("Unable to save complaint:", result.error);
-                showMessage("Unable to save complaint. If the connection failed, verify whether it was saved before submitting again.", false);
-                return;
-            }
-            const id = result.data;
-            const validId = (typeof id === "number" && Number.isSafeInteger(id) && id > 0) ||
-                (typeof id === "string" && /^[1-9]\d*$/.test(id));
-            if (!validId) {
-                showMessage("The complaint save returned no valid ID. Verify whether the complaint was saved before submitting again. No Call Slip was created.", false);
-                return;
-            }
-            savedComplaintId = id;
-            updateComplaintFormState();
+        p_complainee_external_affiliation:
+            selectedComplaineeExternalAffiliation
+        };
+        const call = needsCallSlip ? {
+            call_number: Number(callNumber.value), date: callDate.value, student_name: callStudentName.value.trim() || null,
+            course_year: callCourseYear.value.trim() || null, schedule_type: scheduleType.value,
+            scheduled_date: scheduledDate.value || null, scheduled_time: scheduledTime.value || null,
+            remarks: callRemarks.value.trim() || null,
+        } : null;
+        operationId = await complaintSubmission.begin(record, call);
+        const { data, error } = await supabaseClient.rpc("submit_complaint_record", {
+            p_operation_id: operationId, p_record: record, p_call: call,
+        });
+        if (error) {
+            await complaintSubmission.clearRejected(operationId, error);
+            throw error;
         }
-        if (needsCallSlip) {
-            if (!await createCallSlip(savedComplaintId)) {
-                showCallSlipRetryMessage();
-                return;
-            }
-        }
+        if (data?.operation_id !== operationId || data.state !== "completed" || !data.record_id) throw new Error();
+        complaintSubmission.finish(operationId);
         resetComplaintForm();
-        showMessage("Complaint saved successfully.", true);
+        showToast("Complaint #" + data.record_id + " saved" + (data.call_slip_id ? " with Call Slip #" + data.call_slip_id : "") + ".", "success");
     } catch (error) {
-        console.error("Unable to complete complaint submission:", error);
-        if (savedComplaintId !== null) showCallSlipRetryMessage();
-        else showMessage("Unable to complete the save. Verify whether the complaint was saved before submitting again.", false);
+        showMessage(error.message?.startsWith("An earlier submission") ? error.message :
+            "Complaint save was not confirmed. Your form is unchanged. Retry the same details or check Submission recovery.", false);
     } finally {
         isSavingComplaint = false;
         updateComplaintFormState();
+        refreshComplaintRecovery();
     }
 }
 
-
-/* =====================================================
-   CALL SLIP CHECKBOX
-===================================================== */
-
-if (addCallSlipCheckbox) {
-    addCallSlipCheckbox.addEventListener("change", function () {
-        if (isSavingComplaint || savedComplaintId !== null) {
-            updateComplaintFormState();
-            return;
-        }
-        updateComplaintFormState();
-    });
-}
-
-
-/* =====================================================
-   CLEAR FORM
-===================================================== */
+addCallSlipCheckbox?.addEventListener("change", updateComplaintFormState);
 
 function clearComplaintForm() {
     if (isSavingComplaint) return;
-    if (savedComplaintId !== null && !window.confirm(
-        "Complaint #" + savedComplaintId + " is already saved. Start a new complaint and abandon this Call Slip retry? The saved complaint will remain."
-    )) return;
+    try {
+        if (complaintSubmission?.pending()) {
+            showMessage("Review or cancel the pending request in Submission recovery before clearing the form.", false);
+            return;
+        }
+    } catch { showMessage("Submission recovery is unavailable in this browser.", false); return; }
     resetComplaintForm();
     hideMessage();
 }
 
+function acknowledgeComplaint(receipt) {
+    complaintSubmission.finish(receipt.operation_id);
+    resetComplaintForm();
+    hideMessage();
+    refreshComplaintRecovery();
+}
+
+function cancelComplaint(receipt) {
+    confirmSubmissionCancellation("complaint", async () => {
+        if (isSavingComplaint) return;
+        isSavingComplaint = true;
+        updateComplaintFormState();
+        try {
+            const { data, error } = await cancelRecordSubmission("complaint", receipt.operation_id);
+            if (error || !data) throw new Error();
+            if (data.state === "completed") {
+                showToast("The complaint already saved. Review its receipt before clearing the form.", "info");
+            } else {
+                acknowledgeComplaint(data);
+                showToast("Complaint draft cancelled.", "info");
+            }
+        } catch { showMessage("Cancellation could not be confirmed. Check Submission recovery before starting over.", false); }
+        finally { isSavingComplaint = false; updateComplaintFormState(); refreshComplaintRecovery(); }
+    });
+}
 
 /* =====================================================
    EVENTS
@@ -1255,6 +1067,9 @@ async function initialize() {
         if (!await loadProfile()) throw new Error("Account unavailable.");
         await loadComplaintCourses();
         complaintInitReady = true;
+        refreshComplaintRecovery = mountSubmissionRecovery(complaintForm, "complaint", complaintSubmission, {
+            busy: () => isSavingComplaint, cancel: cancelComplaint, acknowledge: acknowledgeComplaint,
+        });
         complaintInitReason = "";
         hideMessage();
     } catch (error) {

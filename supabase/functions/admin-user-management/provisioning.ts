@@ -57,6 +57,9 @@ export async function rpcData(response: Response): Promise<unknown> {
         throw new ProvisioningError(401, "invalid_access_token");
     }
     if (data.code === "55P03") throw new ProvisioningError(503, "operation_busy");
+    if (data.code === "55000" && data.message === "Provisioning request cancelled") {
+        throw new ProvisioningError(409, "provisioning_cancelled");
+    }
     if (data.code === "22023") {
         if (data.message === "Operation UUID has already been used for a different request") {
             throw new ProvisioningError(409, "operation_id_conflict");

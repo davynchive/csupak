@@ -15,10 +15,14 @@
         rel="stylesheet"
         href="../src/output.css"
     >
+    <link rel="stylesheet" href="../css/record-writes.css">
+    <link rel="stylesheet" href="../css/notifications.css">
+    <link rel="stylesheet" href="../css/interview-tracking.css">
+    <link rel="stylesheet" href="../css/app-ui.css">
 </head>
 
 
-<body class="min-h-screen bg-[#F4F5F3] text-[#1F2933]">
+<body class="app-page app-shell min-h-screen bg-[#F4F5F3] text-[#1F2933]">
 
 
     <!-- =====================================================
@@ -48,7 +52,7 @@
 
 
         <!-- NAVIGATION -->
-        <nav
+        <nav aria-label="Main navigation"
             class="flex-1 px-3 py-5"
         >
 
@@ -101,7 +105,7 @@
             </a>
 
 
-            <a
+            <a aria-current="page"
                 id="interviewTrackingNav"
                 href="call-slips.html"
                 class="hidden mb-1 flex items-center rounded-lg bg-white/15 px-4 py-2.5 text-sm font-semibold"
@@ -309,11 +313,11 @@
 
             <!-- FILTERS -->
             <section
-                class="mb-6 rounded-2xl bg-white p-5 shadow-sm"
+                class="interview-surface mb-6 rounded-2xl bg-white p-5 shadow-sm"
             >
 
                 <div
-                    class="grid grid-cols-1 gap-4 md:grid-cols-3"
+                    class="interview-filters"
                 >
 
 
@@ -330,13 +334,24 @@
                         <input
                             id="searchInput"
                             type="text"
-                            placeholder="Student name, course, remarks..."
+                            maxlength="200"
+                            placeholder="Person, complaint number, course, remarks..."
                             class="w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
                         >
 
                     </div>
 
 
+
+                    <div>
+                        <label for="interviewWorkflow" class="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-500">Interview Queue</label>
+                        <select id="interviewWorkflow" class="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm">
+                            <option value="">All Cases</option>
+                            <option value="first">Needs First Call</option>
+                            <option value="upcoming">Upcoming Interviews</option>
+                            <option value="overdue">Overdue Interviews</option>
+                        </select>
+                    </div>
 
                     <!-- STATUS FILTER -->
                     <div>
@@ -350,7 +365,7 @@
 
                         <select
                             id="statusFilter"
-                            class="w-80 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
+                            class="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#006B21] focus:ring-2 focus:ring-green-100"
                         >
 
                             <option value="">
@@ -420,9 +435,14 @@
 
 
 
+            <div id="linkedComplaintFilter" class="interview-scope" hidden>
+                <span></span>
+                <button type="button" class="interview-link">Show all cases</button>
+            </div>
+
             <!-- RECORDS -->
             <section
-                class="rounded-2xl bg-white shadow-sm"
+                class="interview-surface rounded-2xl bg-white shadow-sm"
             >
 
                 <div
@@ -440,7 +460,7 @@
                         <p
                             class="mt-1 text-sm text-gray-500"
                         >
-                            Calls are grouped by their related complaint.
+                            Calls are grouped by complaint. Interview queues use the latest call and Philippine time.
                         </p>
 
                     </div>
@@ -483,14 +503,6 @@
 
     </main>
 
-        <!-- STATUS NOTIFICATION -->
-         
-    <div
-        id="statusNotification"
-        class="hidden"
-    >
-        Updated Successfully
-    </div>
 
 
 
@@ -499,8 +511,8 @@
     ====================================================== -->
 
     <div
-        id="rescheduleModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
+        id="rescheduleModal" role="dialog" aria-modal="true" aria-labelledby="rescheduleTitle" data-keyboard-dialog
+        class="dialog-form app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
     >
 
         <div
@@ -520,7 +532,7 @@
                         Interview Schedule
                     </p>
 
-                    <h3
+                    <h3 id="rescheduleTitle"
                         class="mt-1 text-lg font-bold text-gray-900"
                     >
                         Reschedule Interview
@@ -530,7 +542,7 @@
 
 
                 <button
-                    id="closeRescheduleModal"
+                    id="closeRescheduleModal" data-dialog-close aria-label="Close dialog"
                     type="button"
                     class="text-2xl text-gray-400 hover:text-gray-700"
                 >
@@ -637,7 +649,7 @@
 
 
     <div id="callHistoryModal" role="dialog" aria-modal="true" aria-labelledby="callHistoryTitle"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+        class="dialog-detail app-overlay fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
         <div class="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
             style="max-height: 90vh; max-height: min(90dvh, calc(100dvh - 2rem));">
             <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4" style="flex-shrink: 0;">
@@ -651,7 +663,7 @@
     </div>
 
 
-    <dialog id="interviewCallModal" aria-labelledby="interviewCallTitle" style="width:calc(100% - 32px);max-width:576px;max-height:90vh;padding:0;border:0;border-radius:16px;margin:auto;">
+    <dialog id="interviewCallModal" aria-labelledby="interviewCallTitle" style="padding:0;border:0;border-radius:16px;" class="dialog-form">
         <form id="interviewCallForm" class="p-6" style="overflow:auto;max-height:85vh;">
             <h3 id="interviewCallTitle" class="mb-4 text-lg font-bold text-[#006B21]">Add Call Slip</h3>
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -668,7 +680,6 @@
             <div class="mt-6 flex justify-end gap-3"><button id="cancelInterviewCall" type="button" class="rounded-xl border border-gray-300 px-5 py-2.5 text-sm">Cancel</button><button type="submit" class="rounded-xl bg-[#006B21] px-5 py-2.5 text-sm font-bold text-white">Save Call Slip</button></div>
         </form>
     </dialog>
-    <p id="interviewCallNotification" role="status" aria-live="polite" class="hidden fixed bottom-6 right-6 rounded-xl bg-white p-5 text-sm font-bold text-[#006B21] shadow-xl"></p>
 
     <!-- =====================================================
          SCRIPTS
@@ -678,6 +689,7 @@
         src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
     ></script>
 
+    <script src="../js/notifications.js"></script>
     <script
         src="../js/supabase.js"
     ></script>
@@ -686,6 +698,8 @@
         src="../js/auth.js"
     ></script>
 
+    <script src="../js/record-writes.js"></script>
+    <script src="../js/interview-tracking.js"></script>
     <script
         src="../js/call-slips.js"
     ></script>
