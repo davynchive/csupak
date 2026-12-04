@@ -2,6 +2,13 @@
 
 `202612020001_record_write_rpcs.sql` adds version tokens, changes authenticated violation intake to derive `recorded_by` and the initial status on the server, and installs the record RPCs. The existing frontend can still insert call slips and update records during this compatibility stage. Actual changes through those legacy update paths advance the same version token. The existing history triggers still record the authenticated actor.
 
+## Production release completed December 4, 2026
+
+- CSUPAK production deployed release candidate `66d1aebd3ae09b7e7a0893703168b1cac90f1b0c` through main merge `985962a3b03bbfeb408de0f43cf5bd934c3378b7`. The live domain served the approved pages and assets. Edge Function `admin-user-management` v4 is active with JWT verification enabled. [Vercel deployment](https://vercel.com/davynchive/csupak/EWgn9e7MdGJ7T3XQxcnHQThRJKSF)
+- Compatibility migrations ran in order `202612020001`, `202612030001`, `202612040001`, `202612040003`, `202612040004`, and `202612040005`. The maintainer confirmed that the essential signed-in production smoke checks passed and old tabs had been closed or refreshed. The approved enforcement migrations then ran in order `202612020002` and `202612040002`.
+- Post-cutover production checks found zero direct INSERT or UPDATE grants on violations or call slips for browser roles. RLS remained enabled on both tables. A read-only database transaction verified RPC grants and exercised the application role gates using local database claim contexts. Four active profiles matched four Auth users. The integrity queries found zero broken student, semester, complaint, violation photo, or Storage object links and no decrease in tracked pre-cutover counts.
+- The private pre-cutover archive was restored in isolated local PostgreSQL and all 11 Storage objects were verified. Preserve the archive, prior Edge v3 bundle, saved configuration, and captured legacy grants. If rolling back to the prior frontend, restore the reviewed legacy write grants before promoting the previous Vercel deployment. Keep receipts, evidence, and audit records. [Previous Vercel deployment](https://vercel.com/davynchive/csupak/A4KyELWVG4LiPGQTxs3NwdHm1mHu)
+
 ## Coordinated production cutover for Phases 1 and 2
 
 1. Confirm a recoverable production backup and run the applicable TEST browser checklists before scheduling the release.
